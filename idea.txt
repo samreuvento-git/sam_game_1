@@ -1,0 +1,307 @@
+GAME IDEA — 1v1 Sword Fighting (sword_fighting.html)
+=====================================================
+Status: the ORIGINAL BRIEF at the bottom of this file is historical and parts
+of it are no longer true. "AS BUILT" below is the authoritative description,
+read out of the code. Keep the two in step: when you change a value in
+sword_fighting.html, change it here too.
+
+Where things live in the code:
+  balance                ->  WEAPONS { } table
+  difficulty scaling     ->  DIFFICULTIES { } table + enemyMaxHp()
+  feel / timing          ->  CONFIG block (PLAYER_SPEED, GRAVITY, BLOCK_TIME…)
+  colours                ->  PALETTE { }  (the CSS cannot read it, so the
+                             stylesheet keeps its own hex values)
+  arena / body / fx      ->  ARENA, BODY, FX
+  dagger combo rule      ->  startDaggerSwing(), and nowhere else
+  menu screen            ->  MENU_CHARS, ensureMenuBgCache(), drawFullMenu()
+
+
+============================ AS BUILT ============================
+
+CORE CONCEPT
+- A 1v1 duel: you (blue, left) vs the Enemy (red, right) on one strip of ground.
+- Full-screen live canvas menu (NOT a pop-up and NOT HTML buttons) with its own
+  dedicated Midnight Armory background — completely separate from the sunset
+  battleground:
+  - Midnight-blue gradient hall, subtle sapphire/crimson diagonal VS wash,
+    stone pillars, hanging team banners, gold center energy seam, star specks,
+    slate tile floor with gold trim, and drifting ambient motes.
+  - 3+3 clickable live-animated character preview slots (top-left for YOU,
+    top-right for ENEMY) showing each fighter's real model, unique looping
+    idle animation (getMenuIdle()), name, HP & stats.
+  - Two full-size animated fighters facing off center stage with unique idle
+    animations (Crusader salute, Saracen shamshir flourish, Norse axe shoulder
+    heave, Rus' berdiche guard, Shinobi crouch/flick, Samurai poised iai-stance),
+    spotlights and nameplates over their heads, framing a big "VS" emblem.
+  - Game screen scales to fill the browser viewport at a locked 16:9 aspect
+    ratio (no stretching, no header/bottom bars, no scrollbars) centered on
+    a #070d1c backdrop.
+  - Top-center circular gear button (⚙️) opens a dropdown menu with Controls
+    (opens the keybinds modal), Sound toggle, and Restart — clear of both
+    corner HP bars and both menu character rows.
+  - Forged-gold angled "START MATCH" plate with animated diagonal light sheen
+    and bevel shadow (also triggered by Enter). ("CHOOSE YOUR FIGHT" banner
+    was removed.)
+  - Bottom strip of 4 angled difficulty tabs (EASY, NORMAL, HARD, MASTER) with
+    a live description underneath showing the scaled Enemy HP for the currently
+    selected Enemy character.
+- After a match ends (once the KO finisher finishes), pressing "Back to Menu"
+  returns to that full-screen menu so you can change characters or difficulty.
+- ONE duel decides the match. No rounds, no best-of-3.
+- Flow: setup -> intro (two-beat Blue then Red spotlight) -> fighting -> over -> setup.
+  Characters are LOCKED for the whole match and only changeable before it starts.
+  - When START MATCH / Enter is triggered from the menu: all customization UI
+    disappears (3+3 character cards, headings, difficulty tabs, description,
+    START MATCH plate, and gear button), and the center diagonal seam rips into
+    a ragged crackling lightning rift (blue left / crimson right / gold-white core
+    with side forks):
+    - Beat 1 (Blue): Blue grows (0.94× → 1.98×) & performs its unique battle cry
+      while Red stays smaller & slightly dimmed.
+    - Beat 2 (Red): Pressing Space (or Enter/click) or waiting 1.5s shrinks Blue
+      back down smoothly while Red grows (0.94× → 1.98×) & performs its unique
+      battle cry; pressing Space or waiting 1.5s flashes straight into the duel.
+    - Crusader: "DEUS VULT!" · Saracen: "FOR SALADIN!"
+    - Norse: "VALHALLA!" · Rus': "ZA RUS'!"
+    - Shinobi: "KIAI!" · Samurai: "KAKUGO!"
+    (Hidden #startMatchBtn.click() still jumps straight to fighting for tests.)
+- Enemy follows the same combat rules as you (block cooldown, weapon attack
+  cooldown, falling crits, stun, vulnerability, edge wrapping).
+- Both fighters can walk off the left or right edge and wrap cleanly to the
+  opposite side (ARENA.wrapMargin = 36), and both automatically turn to face
+  each other on whichever side they are on.
+
+CONTROLS
+- Move   A / D or Left / Right arrow keys.
+- Jump   W or Space.
+- Attack J, or left-click the arena.
+         J ignores key auto-repeat: holding it does not machine-gun.
+- Block  F.
+- No on-screen gameplay buttons (Retreat / Jump / Advance / Attack / Block
+  buttons and bottom keybind strip were removed).
+- Top-center gear button (⚙️) opens a menu with "⌨️ Controls" (opens a popup
+  showing all keybinds, closed via Close / backdrop click / Esc), "🔊 Sound"
+  toggle, and "↻ Restart".
+- There is NO "lower platform" / SLAM mechanic. There are no platforms.
+
+CHARACTER HP, SPEED, REACH & DPS BALANCING
+Flat damage (no random rolls) so every hit is predictable. Characters are
+balanced on REAL-FIGHT effectiveness (Base HP × effective DPS with the 2.0s
+block cooldown and 1.5s block stun simulated against Normal/Hard/Master
+enemies), plus reach and movement speed — NOT just raw dummy DPS:
+
+| Character | Weapon          | Base HP | Dmg         | Swing | Cooldown | Raw DPS    | Real DPS (N / H / M) | HP × Normal DPS | Crit Dmg (1.5×) | Crit CD (1.5×) | Reach | Speed  |
+|-----------|-----------------|---------|-------------|-------|----------|------------|----------------------|-----------------|-----------------|----------------|-------|--------|
+| Knight    | Sword & Shield  | 100     | 20          | 0.35s | 1.00s    | 20.0 DPS   | 14.5 / 13.0 / 12.2   | 1445            | 30              | 1.50s          | +0    | 1.00×  |
+| Viking    | Axe             | 120     | 24          | 0.50s | 1.50s    | 16.0 DPS   | 12.0 / 10.4 / 9.3    | 1443            | 36              | 2.25s          | +25   | 0.90×  |
+| Ninja     | Daggers         | 90      | ① 9 / ② 13 | 0.25s | 0.30s    | 30.0 / 29.3| 16.1 / 14.5 / 13.4   | 1452            | ① 14 / ② 20    | 0.45s          | -15   | 1.15×  |
+
+* Ninja sustained DPS:
+  - Stab ① spam: 9 / 0.30s = 30.0 DPS.
+  - Optimal ① → ② combo loop: (9 + 13) / (0.30 + 0.45) = 29.3 DPS.
+* Class identity (same combat rules for both player & Enemy):
+  - Knight: balanced all-rounder (100 HP, 20 dmg, 1.00× speed, round shield).
+  - Viking: heavy tank with longest reach & highest single-hit burst (120 HP,
+    24 dmg, +25 reach, 0.90× speed, lowest DPS).
+  - Ninja: agile glass cannon with highest DPS & speed (90 HP, 9→13 combo,
+    1.15× speed, -15 reach).
+* Why the old numbers felt bad (real-fight sim with 2.0s block cooldown):
+  - Previously Ninja (85 HP, 7/11) only had 13.2 DPS vs Normal (HP×N = 1124)
+    while Viking (125 HP, 28) had 12.3 DPS (HP×N = 1544 — 37% stronger than
+    Ninja!) and hit half of Ninja's HP with one 42-dmg crit.
+  - Now HP × Normal DPS is 1445 / 1443 / 1452 (within 0.6%).
+
+WEAPONS
+1) Knight — Sword & Shield (100 HP, 20 dmg, 0.35s swing, 1.00s cooldown, 1.00× spd)
+   Round steel shield (r = 22, same size idle & blocking) held IN FRONT of
+   the character: blue for the player, red for the Enemy.
+2) Viking — Axe (120 HP, 24 dmg, 0.50s swing, 1.50s cooldown, 0.90× spd)
+   Longest reach (+25), slowest swing, highest HP. Wields a symmetric
+   double-headed bearded crescent axe with BOTH hands at all times.
+   No round shield. When blocking, holds the axe vertically in front.
+3) Ninja — Daggers (90 HP, ① 9 dmg / ② 13 dmg, 0.25s swing, 0.30s cooldown, 1.15× spd)
+   Shortest reach (-15), fastest swing & movement, highest DPS, lowest HP.
+   Two slightly rounded/curved daggers, no shield. When blocking, holds
+   daggers in an X in front with handles at the bottom (back arm hidden).
+
+THE DAGGER COMBO
+- Stab ① opens the combo and starts a 0.75s window (comboWindow).
+- Stab ② unlocks 0.30s later (d2Unlock) and stays usable until that window
+  closes. Attacking before it unlocks just re-stabs ①.
+- Miss the window and the combo resets: you stab with ① again.
+- Once stab ② lands, ① needs 0.45s to come back (d1Lockout) — keeps combo DPS
+  at 29.3 raw / 16.1 real (vs Normal) so Ninja out-DPSes Knight (14.5) and
+  Viking (12.0) as a glass cannon should.
+- (Historical note: an earlier edit in this file wrote 1.0s lockout; that
+  would slash combo DPS unless dagger damage/cooldowns are raised.)
+- A falling critical hit cancels the combo outright (comboWindow = 0).
+
+ENEMY DIFFICULTIES (every difficulty uses 1.00× base character HP — same rules as player)
+| Difficulty | HP Mult | Knight HP | Viking HP | Ninja HP | Speed | Block% | Read Block% | Crit% | Attack Pause   | Punish | Wrap% |
+|------------|---------|-----------|-----------|----------|-------|--------|-------------|-------|----------------|--------|-------|
+| Easy       | 1.00×   | 100       | 120       | 90       | 235   | 15%    | 25%         | 25%   | 0.85s – 0.70s  | 1.4×   | 8%    |
+| Normal     | 1.00×   | 100       | 120       | 90       | 310   | 35%    | 80%         | 65%   | 0.35s – 0.55s  | 3.0×   | 22%   |
+| Hard       | 1.00×   | 100       | 120       | 90       | 350   | 55%    | 94%         | 88%   | 0.12s – 0.26s  | 4.5×   | 38%   |
+| Master     | 1.00×   | 100       | 120       | 90       | 375   | 72%    | 99%         | 100%  | 0.03s – 0.13s  | 6.0×   | 50%   |
+
+Descriptions shown in the menu:
+- Easy:   Slow reactions, swings into blocks, rarely crits. Great for learning the weapons.
+- Normal: Balanced timings, smart spacing, blocks sometimes, and punishes openings.
+- Hard:   Good timings, reads most blocks, flanks off map edges, and punishes mistakes fast.
+- Master: Relentless reactions, near-perfect blocks, constant edge flanks, and brutal crits.
+
+Smart Enemy behavior:
+- Calculates shortest wrapped distance across the arena edges and intentionally
+  walks off an edge to flank based on wrapChance.
+- Uses tactical footsies instead of constantly charging:
+  - Retreats to safe spacing while on attackCooldown (except dagger ② follow-ups).
+  - Backs off or holds position while the player is actively blocking or mid-swing.
+  - Cycles hold / retreat / step-in / edge-flank in neutral range, reserving
+    full-speed rushdown for real openings (stun/vuln or dagger combo ②).
+- Pauses attackTimer while on attackCooldown (except punishes) so it times
+  attacks instead of spamming into cooldowns.
+- Respects active player blocks based on blockRespect.
+
+BLOCKING — same rules for every weapon
+- Held for 0.75s. Not in mid-air, not while attacking, not while stunned.
+- Cooldown between blocks is 2.0s for BOTH player and Enemy, so neither can spam.
+- Stop a hit: the ATTACKER is stunned 1.5s and you take nothing — free hits.
+- Whiff it: you are VULNERABLE 1.0s and take 1.5× damage.
+- While vulnerable: NO red circle — the character's outline glows red using a
+  cached silhouette buffer, pulsing smoothly on a sine wave between 100% and
+  50% opacity (0.75 + 0.25 * sin(time * 8)).
+- A pointed silver-rimmed wooden heater shield (#e4e6f2/#b3b8c9 rim,
+  #bc7a4f/#9b5f3a two-tone wood, bold black outline) is drawn on the CHEST of
+  any blocking character, regardless of weapon.
+- Back arm is hidden while blocking for ALL weapons (no extra third arm).
+- "TING" when a guard goes up, "TUN" when a blocked hit lands.
+
+CRITICAL HITS
+- Attack while FALLING and the swing is a critical. The Enemy can do this too.
+- Critical damage: 1.5× normal damage (rounded).
+  Knight: 30, Viking: 36, Ninja: ① 14 / ② 20.
+- Critical cooldown: 1.5× the weapon's normal cooldown.
+  Knight: 1.50s, Viking: 2.25s, Ninja: 0.45s.
+- A critical knocks the victim back and bounces the attacker off them.
+
+HUD, ICONS & COOLDOWN INDICATORS
+- Old HTML HP bar above the canvas is REMOVED.
+- Flush 45°-angled corner HP rectangles drawn directly on the canvas touching
+  the screen edges:
+  - Top-left BLUE rectangle: "YOU" + HP text inside.
+  - Top-right RED rectangle: "ENEMY · <DIFFICULTY>" + HP text inside.
+- Floating HP bar above each fighter (hidden when KO'd):
+  - Player: [shield] [HP bar] [stopwatch]
+  - Enemy (reversed): [stopwatch] [HP bar] [shield]
+- Block-cooldown shield icon: matches the pointed wooden heater shield; wood
+  disappears when used and refills smoothly bottom-to-top over 2.0s.
+- Attack-cooldown stopwatch icon: dark navy vector stopwatch (#142438) with
+  crown & angled knob; drains clockwise over attackCooldownMax with white hand
+  (static 12:00 / 4:30 hands when ready).
+- Ready pulse echo: when either cooldown finishes (0.42s duration), a ghost
+  copy spawns behind the icon, grows from 1.0× → 2.5×, starts at 80% opacity,
+  and fades linearly/smoothly to 0% opacity at 2.5× size.
+- Custom embedded transparent PNG weapon icons replace UI emojis only (title,
+  hidden picker, status text). In-game canvas weapons are drawn procedurally.
+- All visible "AI" text renamed to "Enemy".
+
+VISUALS & ANIMATIONS
+- Historically distinct Blue vs Red rivals AND weapons (1000–1700 AD, same
+  weapon type, reach, cooldown & damage per class):
+  - Sword & Shield — The Crusades (~1100–1291 AD):
+    - Blue (Crusader Knight): steel chainmail hauberk, blue surcoat with white
+      & gold cross, flat-topped Great Helm with cruciform gold face-band & blue
+      plume, blue round steel-rimmed cross shield (r = 22, in front).
+      Weapon: straight Oakeshott Type XII Arming Sword (central fuller, brass
+      cross-guard, gold disc pommel).
+    - Red (Saracen Warrior): quilted crimson kaftan with gold chevron sash,
+      conical spangenhelm with brass finial spike, mail aventail, wrapped
+      crimson & gold turban with tail, crimson brass-rimmed crescent buckler
+      (r = 22, in front), pointed leather boots.
+      Weapon: curved Shamshir / Kilij sabre (swept blade, brass quillon guard,
+      angled horn grip & pommel).
+  - Two-Handed Axe — Viking Age / Eastern Frontier (~1000–1100 AD):
+    - Blue (Norse Huscarl): chainmail armor, fur shoulder mantle, blue harness,
+      thick red beard & mustache, historically accurate Gjermundbu spectacle
+      helm (no horns!).
+      Weapon: two-handed double-headed bearded crescent axe with iron socket
+      langets & brass rivet.
+    - Red (Kievan Rus' Druzhina): overlapping crimson/bronze lamellar armor
+      plates, dark crimson caftan trim, gilded belt, pointed gilded shishak
+      helmet with tall spike, crimson horsehair crest & mail aventail, dark
+      beard, gold-trimmed riding boots.
+      Weapon: two-handed Berdiche crescent poleaxe (sweeping moon blade, brass
+      socket bands, rear brass lug & cap).
+  - Twin Daggers — Sengoku Japan (~1550–1600 AD):
+    - Blue (Shinobi): dark indigo tunic, zukin hood & fukumen mask, blue obi
+      sash & kyahan ankle wraps, fluttering headband tails.
+      Weapon: twin curved shinobi blades / kunai-style daggers with iron ring
+      pommels.
+    - Red (Sengoku Samurai): layered crimson lacquered armor (do) with gold
+      odoshi lacing & shoulder sode plate, wide crimson sash, dark iron menpo
+      half-mask, lacquered kabuto helmet with sweeping gold kuwagata crest
+      horns & flared shikoro neck guard, crimson suneate shin guards.
+      Weapon: twin curved wakizashi / tanto blades with hamon edge, round gold
+      tsuba disc guards & crimson-wrapped tsuka hilts.
+- Whole-body attack motion (anticipation lean, forward lunge, follow-through,
+  hit recoil) + two-layer weapon slash arcs (sword 54px, axe 66px, dagger
+  42px forward thrust streak).
+- Twin daggers alternate ONE hand at a time (getOffDaggerPose()):
+  - Stab ①: FRONT hand thrusts high (back hand stays ready behind).
+  - Stab ②: BACK hand thrusts low (front hand tucks back guarding).
+  - Falling crit: staggered front-then-back follow-through.
+  - Shadow Flurry finisher: alternates front -> back -> front cleanly.
+- Sunset battleground backdrop (cached): drifting clouds, mountain silhouettes,
+  wooden floor planks, two flickering torches.
+
+KO FINISHERS & DEFEAT ANIMATIONS
+- No frozen red KO circle (hitFlash cleared on KO).
+- Winner banner waits cleanly (.delay-show) until the KO finisher finishes.
+- Unique winner finishers:
+  - Knight (Sword): Royal Cross Execution with golden rays.
+  - Viking (Axe): Viking Groundbreaker slam (short natural arms, forward lean,
+    floor cracks & shockwave).
+  - Ninja / Samurai (Daggers): Shadow Flurry — coiled crouch wind-up, fast
+    low dash with pumping legs, crouched afterimages & 3 alternating slashes
+    (loser flinches on each hit), braking skid + sheathing flourish, then
+    snap-burst flick & breathing settle.
+- Unique grounded/lifeless defeat animations (with closed eyes & limp neck):
+  - Viking (Axe): recoils, drops with both knees and both lower legs hitting
+    the floor simultaneously (double dust puff, camera shake), drops axe, arms
+    go limp, head hangs dead on chest.
+  - Knight (Sword): staggers back, crashes seated, rolls onto back, head lolls
+    backward, sword clatters flat.
+  - Ninja / Samurai (Daggers): Shadow Smoke Collapse — 22-puff layered billowing
+    smoke burst, knees buckle first, arms trail upward from inertia before
+    flopping limp, drops flat onto back with secondary bounce while both
+    faction-accurate blades (iron-ring kunai or gold-tsuba wakizashi) tumble
+    and bounce outward.
+
+SOUNDS — synthesised in WebAudio, no asset files. Toggle with the Sound button.
+Includes slash, clink/block, hit, crit, victory, menu tick.
+
+STATUS LINE
+Reports the first matching rule of the STATUS_RULES table, and that order is
+load-bearing: a stun is reported before the block that caused it, and both
+before the cooldown that block then triggered.
+
+PERFORMANCE OPTIMIZATIONS
+- 2D canvas context created with { alpha: false }.
+- Cached offscreen canvases: bgCanvas (sunset battleground), menuBgCanvas
+  (Midnight Armory menu), hudShieldBase/Wood/Inner, hudTimerBase/Ready,
+  vulnCanvas/vulnGlowCanvas (allocated & drawn only when vulnTime > 0).
+- Zero ctx.clip() calls anywhere in the file.
+- Batched drawChainmail, clouds, floor planks, torches, and rivets; cached
+  fonts (FONT_CACHE); plain for-loops in hot render paths; ctx.save/restore
+  skipped when shake === 0.
+
+TESTING
+  python3 tests/run.py           needs Chrome/Chromium on PATH
+  python3 tests/run.py --bless   only for an INTENDED visual change
+See tests/README.md.
+
+
+============= ORIGINAL BRIEF (verbatim — historical) =============
+Superseded numbers to be aware of if quoting: 20/25/15 damage, 0.3s sword and
+0.5s axe cooldowns, "random 20-29" sword crits, best-of-3 rounds, an S/SLAM
+lower platform, and the old "d1 locks d2 for 0.5s / d2 locks d1 for 1s" combo.
+None of those were built as written — see AS BUILT above.

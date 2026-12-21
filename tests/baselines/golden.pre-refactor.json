@@ -1,0 +1,17 @@
+{
+  "note": "FNV-1a of the RGB canvas for each fixed pose. Regenerate with: python3 tests/run.py --bless",
+  "poses": {
+    "axe/attack": "fd2fa514",
+    "axe/block": "36e667df",
+    "axe/crit": "21df80eb",
+    "axe/idle": "7d4f4f08",
+    "dagger/attack": "783c7e60",
+    "dagger/block": "509cd160",
+    "dagger/crit": "1e9a71c4",
+    "dagger/idle": "bde01b43",
+    "sword/attack": "5732ce7c",
+    "sword/block": "3f6781ac",
+    "sword/crit": "659b835c",
+    "sword/idle": "10536cef"
+  }
+}

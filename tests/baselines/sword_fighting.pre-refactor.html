@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D Swordsman Duel</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px;
+    font-family: Arial, Helvetica, sans-serif;
+    background: radial-gradient(circle at top, #1e3a5f, #0f172a 70%);
+    color: #fff; display: flex; justify-content: center;
+  }
+  .container { width: min(980px, 100%); }
+  h1 { text-align: center; margin: 6px 0 14px; letter-spacing: 1px; }
+
+  .hud { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .fighter-info { flex: 1; display: flex; align-items: center; gap: 10px; font-weight: bold; }
+  .fighter-info.right { justify-content: flex-end; }
+  .bar { flex: 1; height: 18px; background: #222; border: 2px solid #000; border-radius: 10px; overflow: hidden; }
+  #aiBar { height: 100%; width: 100%; background: linear-gradient(#ff7675, #c0392b); transition: width .15s; }
+  #playerBar { height: 100%; width: 100%; background: linear-gradient(#74b9ff, #2471a3); transition: width .15s; }
+  .vs { font-weight: 900; font-size: 20px; }
+
+  .stage { position: relative; }
+  canvas {
+    width: 100%; display: block; border: 4px solid #f4d03f; border-radius: 12px;
+    background: #222; box-shadow: 0 10px 30px rgba(0,0,0,.5); cursor: crosshair;
+  }
+  #winner {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(0,0,0,.65); border-radius: 8px; text-align: center; z-index: 5;
+  }
+  #winner h2 { font-size: clamp(30px, 6vw, 54px); margin: 0 0 10px; }
+  #winner p { margin: 0 0 14px; }
+  #playAgainBtn {
+    padding: 12px 22px; font-size: 18px; font-weight: bold; border: none;
+    border-radius: 10px; background: #f4d03f; color: #222; cursor: pointer;
+  }
+
+  .status {
+    text-align: center; padding: 10px; margin: 12px 0;
+    background: rgba(255,255,255,.1); border-radius: 10px;
+    font-weight: bold; min-height: 44px;
+  }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .control-btn {
+    padding: 14px 10px; border: none; border-radius: 14px; cursor: pointer;
+    color: #fff; font-size: 22px; font-weight: 900;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    user-select: none; touch-action: none;
+  }
+  .control-btn small { font-size: 12px; font-weight: normal; opacity: .9; }
+  .left { background: #2471a3; }
+  .left.pressed, .left:active { background: #5dade2; transform: scale(.97); }
+  .jump { background: #27ae60; }
+  .jump.pressed, .jump:active { background: #2ecc71; transform: scale(.97); }
+  .right { background: #e67e22; }
+  .right.pressed, .right:active { background: #f39c12; transform: scale(.97); }
+
+  .action-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .action-btn {
+    padding: 13px; font-size: 18px; font-weight: 900; border: none;
+    border-radius: 12px; cursor: pointer; color: #fff;
+    user-select: none; touch-action: none;
+  }
+  #attackBtn { background: #e74c3c; }
+  #attackBtn.cooldown { background: #7f8c8d; }
+  #blockBtn { background: #2471a3; }
+  .action-btn.pressed { transform: scale(.97); }
+
+  .sub-controls { display: flex; gap: 12px; margin-top: 12px; }
+  .sub-controls button { flex: 1; padding: 10px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; }
+  #restartBtn { background: #f4d03f; color: #222; }
+  #soundBtn { background: #34495e; color: #fff; }
+
+  .weapon-select { display: flex; gap: 14px; justify-content: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .weapon-group { background: rgba(255,255,255,.08); border-radius: 12px; padding: 10px 16px; text-align: center; }
+  .weapon-group h3 { margin: 0 0 8px; font-size: 15px; letter-spacing: .5px; }
+  .weapon-opts { display: flex; gap: 8px; }
+  .weapon-opt {
+    padding: 10px 18px; border: 2px solid transparent; border-radius: 10px;
+    background: #2c3e50; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer;
+  }
+  .weapon-opt.selected { border-color: #f4d03f; background: #34495e; box-shadow: 0 0 10px rgba(244,208,63,.4); }
+  /* Weapons stay locked for the whole match — greyed out while the duel runs. */
+  .weapon-select.locked .weapon-opt { opacity: .4; cursor: not-allowed; }
+  #startMatchBtn {
+    display: block; margin: 0 auto 4px; padding: 12px 36px; font-size: 19px; font-weight: 900;
+    border: none; border-radius: 12px; background: #f4d03f; color: #222; cursor: pointer;
+  }
+  #startMatchBtn:hover { background: #f7dc6f; }
+
+  .instructions { text-align: center; opacity: .9; line-height: 1.6; font-size: 15px; }
+  @media (max-width: 600px) { .control-btn { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>⚔️ 2D Swordsman Duel ⚔️</h1>
+
+  <div class="weapon-select" id="weaponSelect">
+    <div class="weapon-group">
+      <h3>🔵 YOUR WEAPON</h3>
+      <div class="weapon-opts">
+        <button type="button" class="weapon-opt selected" id="pSwordBtn">⚔️ Sword</button>
+        <button type="button" class="weapon-opt" id="pAxeBtn">🪓 Axe</button>
+        <button type="button" class="weapon-opt" id="pDaggerBtn">🗡️ Daggers</button>
+      </div>
+    </div>
+    <div class="weapon-group">
+      <h3>🔴 AI WEAPON</h3>
+      <div class="weapon-opts">
+        <button type="button" class="weapon-opt selected" id="aSwordBtn">⚔️ Sword</button>
+        <button type="button" class="weapon-opt" id="aAxeBtn">🪓 Axe</button>
+        <button type="button" class="weapon-opt" id="aDaggerBtn">🗡️ Daggers</button>
+      </div>
+    </div>
+  </div>
+  <button type="button" id="startMatchBtn">⚔️ START MATCH</button>
+
+  <div class="hud">
+    <div class="fighter-info">
+      <span>🔵 YOU <span id="playerWeaponLabel">(Sword &amp; Shield)</span></span>
+      <div class="bar"><div id="playerBar"></div></div>
+      <span id="playerText">100 HP</span>
+    </div>
+    <div class="vs">VS</div>
+    <div class="fighter-info right">
+      <span id="aiText">150 HP</span>
+      <div class="bar"><div id="aiBar"></div></div>
+      <span>🔴 AI <span id="aiWeaponLabel">(Sword &amp; Shield)</span></span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="game" width="960" height="540"></canvas>
+    <div id="winner">
+      <h2 id="winnerTitle">YOU WIN!</h2>
+      <p id="winnerText">The blue swordsman wins the duel!</p>
+      <button id="playAgainBtn">↻ Choose weapons &amp; fight again</button>
+    </div>
+  </div>
+
+  <div class="status" id="status">Pick your weapons, then press START MATCH.</div>
+
+  <div class="controls">
+    <button type="button" class="control-btn left" id="leftBtn">◀ WITHDRAW<small>Hold A</small></button>
+    <button type="button" class="control-btn jump" id="jumpBtn">▲ JUMP<small>W or Space</small></button>
+    <button type="button" class="control-btn right" id="rightBtn">ADVANCE ▶<small>Hold D</small></button>
+  </div>
+
+  <div class="action-controls">
+    <button type="button" class="action-btn" id="attackBtn">⚔️ ATTACK (J)</button>
+    <button type="button" class="action-btn" id="blockBtn">🛡️ BLOCK (F)</button>
+  </div>
+
+  <div class="sub-controls">
+    <button type="button" id="restartBtn">↻ Restart</button>
+    <button type="button" id="soundBtn">🔊 Sound</button>
+  </div>
+
+  <p class="instructions">
+    <b>A / D</b> move · <b>W</b> or <b>Space</b> jump · <b>J</b> (or left-click) attack · <b>F</b> block.<br>
+    Attack while you are <b>falling</b> for a <b>CRITICAL HIT</b> — it then costs you a <b>1.5s</b> cooldown.<br>
+    Block for <b>0.75s</b>: stop a hit and the attacker is <b>stunned 1.5s</b>; whiff it and you are <b>vulnerable 0.5s</b> (1.5× damage).<br>
+    <b>Daggers:</b> stab ① opens the combo and stab ② follows it — miss the window and you start over on ①.<br>
+    Weapons are <b>locked</b> for the whole match; when a match ends you may pick new ones.
+  </p>
+</div>
+
+<script>
+/* =====================================================================
+   2D Swordsman Duel — everything lives in this one file.
+   Sections: CONFIG · DOM · FIGHTERS · AUDIO · COMBAT · AI · MATCH FLOW
+             UPDATE · DRAW · CONTROLS
+   ===================================================================== */
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = 960, H = 540, GROUND = 460;
+
+/* ---------------- CONFIG ---------------- */
+const PLAYER_SPEED = 360;
+const AI_SPEED = 310;
+const MIN_DIST = 118;          // the fighters never get closer than this
+const ATTACK_RANGE = 215;      // base reach; each weapon adds its own .reach
+const GRAVITY = 2300;          // heavier gravity = shorter jump
+const JUMP_VELOCITY = 680;     // ~100px high hop
+const BLOCK_TIME = 0.75;       // how long a block is held
+const VULN_TIME = 0.5;         // punished window after a whiffed block
+const STUN_TIME = 1.5;         // attacker is stunned when his hit is blocked
+const CRIT_COOLDOWN = 1.5;     // cooldown after you use a critical hit
+const AI_MAX_HP = 150;         // the AI has 50 more HP than you
+const HIT_TIMING = 0.55;       // fraction of the swing at which damage lands
+
+/* BALANCE — damage is FLAT (no random rolls) so every hit is predictable.
+   All three sit within a few percent of the same DPS, and each one pays for
+   its strength somewhere else:
+     sword & shield  18 / 0.40s = 45 DPS — carries the steel shield, average reach
+     axe             28 / 0.62s = 45 DPS — longest reach, but the slowest swing,
+                                          so it is the easiest of the three to block
+     daggers         12 / 0.30s = 40 DPS when spamming ①, or the ① then ② combo
+                     (12 + 20 over ~0.75s = 43 DPS) — shortest reach, fastest swing
+   A critical hit is ~1.6x damage and costs the attacker 1.5s of cooldown.     */
+const WEAPONS = {
+  sword:  { name: 'Sword & Shield', icon: '⚔️', dmg: 18, critDmg: 30,
+            attackDuration: 0.34, critDuration: 0.3, bladeLen: 64, reach: 0,
+            cooldown: 0.4, shield: 'round', blockStance: 'shield' },
+  axe:    { name: 'Axe',            icon: '🪓', dmg: 28, critDmg: 45,
+            attackDuration: 0.5, critDuration: 0.42, bladeLen: 82, reach: 40,
+            cooldown: 0.62, shield: 'none', blockStance: 'vertical-haft' },
+  dagger: { name: 'Daggers',        icon: '🗡️', dmg: 12, dmg2: 20, critDmg: 20,
+            attackDuration: 0.24, critDuration: 0.2, bladeLen: 34, reach: -20,
+            cooldown: 0.3, shield: 'none', blockStance: 'crossed',
+            /* The dagger combo. Stab ① opens it; stab ② becomes usable
+               d2Unlock seconds later and stays usable until comboWindow seconds
+               after ①. Attack again after the window closes and the combo is
+               gone — you stab with ① again and start from the beginning.
+               Once ② lands, ① needs d1Lockout seconds to come back.            */
+            d2Unlock: 0.3, comboWindow: 0.75, d1Lockout: 0.45 }
+};
+
+/* ---------------- DOM ---------------- */
+const aiBar = document.getElementById('aiBar');
+const playerBar = document.getElementById('playerBar');
+const aiText = document.getElementById('aiText');
+const playerText = document.getElementById('playerText');
+const statusEl = document.getElementById('status');
+const winnerEl = document.getElementById('winner');
+const winnerTitle = document.getElementById('winnerTitle');
+const winnerText = document.getElementById('winnerText');
+const attackBtn = document.getElementById('attackBtn');
+const startMatchBtn = document.getElementById('startMatchBtn');
+const weaponSelect = document.getElementById('weaponSelect');
+const playerWeaponLabel = document.getElementById('playerWeaponLabel');
+const aiWeaponLabel = document.getElementById('aiWeaponLabel');
+
+/* Match flow:  setup -> fighting -> over -> setup again.
+   Weapons can only be picked in setup/over; they are LOCKED for the whole
+   match. There are no rounds — a single duel decides the match. */
+let gameState = 'setup';
+const fighting = () => gameState === 'fighting';
+
+let time = 0, shake = 0, soundOn = true, audioCtx = null;
+let particles = [], texts = [];
+let last = performance.now();
+let jumpBuffer = 0;
+let aiMove = 0;   // -1 closing in, +1 backing off, 0 holding (drives the status line)
+
+const keys = { left: false, right: false };
+const buttons = { left: false, right: false };
+
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+/* ---------------- FIGHTERS ---------------- */
+function createFighter(x, facing, colors, weapon, maxHp) {
+  const w = WEAPONS[weapon];
+  return {
+    x, facing, colors, weapon,
+    hp: maxHp, maxHp, walkPhase: 0, moving: false,
+    attackTimer: 0.6 + Math.random(), attackTime: 0,
+    attackDuration: w.attackDuration, attacking: false, hasHit: false,
+    hitFlash: 0, phase: Math.random() * 6.28, ko: false,
+    airY: 0, vy: 0, grounded: true,
+    critAttack: false,
+    blockTime: 0, vulnTime: 0, blockSuccess: false, blockCooldown: 0,
+    stunTime: 0, attackCooldown: 0,
+    jumpTimer: 1.5 + Math.random() * 2,
+    activeDagger: 0, patrolTimer: 0, patrolDir: Math.random() < 0.5 ? -1 : 1,
+    comboWindow: 0, d2Unlock: 0      // dagger combo state (① = 0, ② = 1)
+  };
+}
+
+// YOU on the left (facing right), the AI on the right (facing left).
+const player = createFighter(300, 1, {
+  primary: '#2471a3', dark: '#154360', light: '#5dade2', accent: '#ecf0f1'
+}, 'sword', 100);
+const ai = createFighter(660, -1, {
+  primary: '#c0392b', dark: '#7b241c', light: '#e74c3c', accent: '#f4d03f'
+}, 'sword', AI_MAX_HP);
+
+// The axe reaches further than the sword; the daggers reach least of all.
+function fighterReach(f) { return ATTACK_RANGE + WEAPONS[f.weapon].reach; }
+function inRange(a, b) { return Math.abs(b.x - a.x) < fighterReach(a); }
+function isFalling(f) { return !f.grounded && f.vy < -50; }
+
+// Which blade of the dagger pair this swing lands with (② is the heavier one).
+function swingDamage(f) {
+  const w = WEAPONS[f.weapon];
+  return (f.weapon === 'dagger' && f.activeDagger === 1) ? w.dmg2 : w.dmg;
+}
+
+/* ---------------- AUDIO ---------------- */
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+// whoosh of a swing
+function playSlash() {
+  if (!soundOn || !audioCtx) return;
+  try {
+    const dur = 0.14;
+    const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    const src = audioCtx.createBufferSource(); src.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter(); filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3200, audioCtx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(350, audioCtx.currentTime + dur);
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination); src.start();
+  } catch (e) {}
+}
+// thud of a hit landing on armour
+function playHit() {
+  if (!soundOn || !audioCtx) return;
+  try {
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(190, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+  } catch (e) {}
+}
+// "TING" — a fighter raises its shield / axe / crossed daggers to block
+function playTing() {
+  if (!soundOn || !audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    [1760, 2637].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(i === 0 ? 0.18 : 0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.55);
+    });
+  } catch (e) {}
+}
+// "TUN" — a blocked hit lands
+function playTun() {
+  if (!soundOn || !audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(60, t + 0.18);
+    gain.gain.setValueAtTime(0.35, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.26);
+    const osc2 = audioCtx.createOscillator(), g2 = audioCtx.createGain();
+    osc2.type = 'square';
+    osc2.frequency.setValueAtTime(300, t);
+    osc2.frequency.exponentialRampToValueAtTime(90, t + 0.1);
+    g2.gain.setValueAtTime(0.08, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc2.connect(g2); g2.connect(audioCtx.destination);
+    osc2.start(t); osc2.stop(t + 0.13);
+  } catch (e) {}
+}
+
+function spawnParticles(x, y, count, color) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 320,
+      vy: -Math.random() * 220 - 40,
+      life: 0.4 + Math.random() * 0.3, max: 0.7,
+      size: 2 + Math.random() * 3, color, gravity: 520
+    });
+  }
+}
+function floatText(x, y, text, color, size, life) {
+  texts.push({ x, y, text, color, size, life: life, max: life, vy: -60 });
+}
+
+/* ---------------- COMBAT ---------------- */
+function startSwing(f, isCrit, daggerSlot) {
+  const w = WEAPONS[f.weapon];
+  f.attacking = true;
+  f.attackTime = 0;
+  f.attackDuration = isCrit ? w.critDuration : w.attackDuration;
+  f.hasHit = false;
+  f.critAttack = isCrit;
+  if (daggerSlot !== undefined) f.activeDagger = daggerSlot;
+}
+
+// Applies the damage of a swing once its active frame arrives.
+function resolveHit(f, target) {
+  playSlash();
+  if (!inRange(f, target)) return;
+
+  // --- Blocked: the defender takes nothing, the ATTACKER eats the stun ---
+  if (target.blockTime > 0) {
+    target.blockSuccess = true;
+    f.stunTime = STUN_TIME;
+    f.attacking = false; f.critAttack = false;
+    shake = 4;
+    spawnParticles(target.x, GROUND - 105, 16, '#7ec8ff');
+    floatText(target.x, GROUND - 185,
+      target === player ? '🛡️ BLOCKED! AI STUNNED!' : '🛡️ BLOCKED! YOU ARE STUNNED!',
+      '#7ec8ff', 22, 1.0);
+    playTun();
+    return;
+  }
+
+  const w = WEAPONS[f.weapon];
+  const crit = f.critAttack || isFalling(f);
+  let dmg = crit ? w.critDmg : swingDamage(f);
+
+  if (crit) {
+    target.hp = Math.max(0, target.hp - dmg);
+    target.hitFlash = 1;
+    shake = 14;
+    spawnParticles(target.x, GROUND - 105, 28, '#ffd54f');
+    spawnParticles(target.x, GROUND - 105, 12, '#ff5252');
+    floatText(target.x, GROUND - 195,
+      (f === player ? '💥 CRITICAL! -' : '💥 AI CRITICAL! -') + dmg, '#ffeb3b', 27, 1.1);
+    playHit();
+    f.attackCooldown = CRIT_COOLDOWN;   // using a critical costs you 1.5 seconds
+    f.comboWindow = 0;                  // and it cancels the dagger combo
+    target.x = clamp(target.x + 28 * f.facing, 80, W - 80);
+    if (!f.grounded) f.vy = 320;        // bounce off the victim
+  } else {
+    const isVulnerable = target.vulnTime > 0;
+    if (isVulnerable) dmg = Math.round(dmg * 1.5);
+    target.hp = Math.max(0, target.hp - dmg);
+    target.hitFlash = 1;
+    shake = isVulnerable ? 9 : 7;
+    spawnParticles(target.x, GROUND - 105, isVulnerable ? 22 : 16,
+                   isVulnerable ? '#ff8a65' : '#ffd54f');
+    floatText(target.x, GROUND - 175,
+      isVulnerable ? 'VULNERABLE! -' + dmg : '-' + dmg,
+      isVulnerable ? '#ff8a65' : '#ffeb3b', isVulnerable ? 22 : 20, 0.9);
+    playHit();
+  }
+
+  if (target.hp <= 0) { target.ko = true; endMatch(f); }
+}
+
+function updateAttack(f, dt, target) {
+  if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt * 3);
+  if (f.ko || target.ko || f.stunTime > 0 || f.blockTime > 0) { f.attacking = false; return; }
+
+  if (f.attacking) {
+    f.attackTime += dt;
+    const p = f.attackTime / f.attackDuration;
+    if (!f.hasHit && p >= HIT_TIMING) { f.hasHit = true; resolveHit(f, target); }
+
+    if (p >= 1 && f.attacking) {
+      f.attacking = false;
+      f.critAttack = false;
+      f.attackDuration = WEAPONS[f.weapon].attackDuration;
+      if (f === ai) armAISwing(f);
+    }
+  } else if (f === ai) {
+    // The AI swings on its own timer — and punishes you harder while you are open.
+    f.attackTimer -= dt * (player.vulnTime > 0 || player.stunTime > 0 ? 3 : 1);
+    if (f.attackTimer <= 0) aiBeginAttack(f);
+  }
+}
+
+/* ---------------- AI ---------------- */
+// Picks the delay before the AI's next swing, once the last one finishes.
+function armAISwing(f) {
+  const w = WEAPONS[f.weapon];
+  const punish = player.vulnTime > 0 || player.stunTime > 0;
+  // Out of reach? Re-think quickly instead of dawdling.
+  if (!inRange(f, player)) { f.attackTimer = 0.12 + Math.random() * 0.2; return; }
+  f.attackTimer = (punish ? w.cooldown * 0.45 : w.cooldown * 0.8) + Math.random() * 0.35;
+}
+
+// The AI runs the same dagger ① then ② combo rules that the player does.
+function aiBeginAttack(f) {
+  const w = WEAPONS[f.weapon];
+  if (f.attackCooldown > 0) return;
+
+  // Falling on top of the player → throw a critical, just like the player can.
+  if (isFalling(f) && inRange(f, player) && Math.random() < 0.7) {
+    startSwing(f, true);
+    f.attackCooldown = CRIT_COOLDOWN;
+    return;
+  }
+  if (f.weapon !== 'dagger') { startSwing(f, false); return; }
+
+  if (f.d2Unlock <= 0 && f.comboWindow > 0) {   // combo is open → stab ②
+    f.comboWindow = 0;
+    f.attackCooldown = w.d1Lockout;
+    startSwing(f, false, 1);
+  } else {                                      // otherwise stab ① and re-open it
+    f.comboWindow = w.comboWindow;
+    f.d2Unlock = w.d2Unlock;
+    f.attackCooldown = w.cooldown;
+    startSwing(f, false, 0);
+  }
+}
+
+// The AI reacts to your normal attacks by blocking sometimes.
+// Falling criticals go through — it never reads those.
+function maybeAIBlock(isCrit) {
+  if (isCrit) return;
+  if (!ai.grounded || ai.stunTime > 0 || ai.blockTime > 0 || ai.vulnTime > 0 ||
+      ai.blockCooldown > 0 || ai.attacking) return;
+  if (!inRange(player, ai)) return;
+  if (Math.random() < 0.35) {
+    ai.blockTime = BLOCK_TIME;
+    ai.blockSuccess = false;
+    playTing();
+  }
+}
+
+function tryPlayerAttack() {
+  if (!fighting() || player.ko || ai.ko) return;
+  if (player.blockTime > 0 || player.stunTime > 0) return;
+  if (player.attacking || player.attackCooldown > 0) return;
+
+  const w = WEAPONS[player.weapon];
+
+  if (player.weapon === 'dagger') {
+    // ② only exists inside the combo window that ① opened.
+    if (player.d2Unlock <= 0 && player.comboWindow > 0) {
+      player.comboWindow = 0;
+      player.attackCooldown = w.d1Lockout;   // ① needs a moment to come back
+      startSwing(player, false, 1);
+    } else {
+      player.comboWindow = w.comboWindow;    // opens the window for ②
+      player.d2Unlock = w.d2Unlock;
+      player.attackCooldown = w.cooldown;
+      startSwing(player, false, 0);
+    }
+    maybeAIBlock(false);
+    return;
+  }
+
+  const isCrit = isFalling(player);
+  startSwing(player, isCrit);
+  player.attackCooldown = isCrit ? CRIT_COOLDOWN : w.cooldown;
+  maybeAIBlock(isCrit);
+}
+
+function tryBlock() {
+  if (!fighting() || player.ko || ai.ko) return;
+  if (!player.grounded || player.attacking || player.blockTime > 0 ||
+      player.vulnTime > 0 || player.stunTime > 0) return;
+  player.blockTime = BLOCK_TIME;
+  player.blockSuccess = false;
+  ensureAudio();
+  playTing();
+}
+
+/* ---------------- MATCH FLOW ---------------- */
+function endMatch(winner) {
+  gameState = 'over';
+  spawnParticles(winner.x, GROUND - 120, 40, '#f4d03f');
+  winnerTitle.textContent = winner === player ? '🏆 YOU WIN!' : '💀 AI WINS!';
+  winnerText.textContent = winner === player
+    ? 'The blue swordsman defeats the AI!'
+    : 'The red AI swordsman defeats you. Try a different weapon!';
+  winnerEl.style.display = 'flex';
+  setWeaponsLocked(false);          // free to re-pick before the next match
+  startMatchBtn.textContent = '⚔️ NEXT MATCH';
+  lastHUD = '';
+}
+
+// Resets both fighters. start=true begins a match (and locks the weapons).
+function resetMatch(start) {
+  player.x = 300; ai.x = 660;
+  [player, ai].forEach(f => {
+    f.hp = f.maxHp; f.ko = false; f.attacking = false; f.attackTime = 0;
+    f.hitFlash = 0; f.moving = false;
+    f.airY = 0; f.vy = 0; f.grounded = true;
+    f.critAttack = false;
+    f.blockTime = 0; f.vulnTime = 0; f.blockSuccess = false; f.blockCooldown = 0;
+    f.stunTime = 0; f.attackCooldown = 0;
+    f.attackDuration = WEAPONS[f.weapon].attackDuration;
+    f.jumpTimer = 1.5 + Math.random() * 2;
+    f.activeDagger = 0; f.patrolTimer = 0;
+    f.comboWindow = 0; f.d2Unlock = 0;
+  });
+  ai.attackTimer = 1.2; player.attackTimer = 1.0;
+  particles = []; texts = []; shake = 0; jumpBuffer = 0; aiMove = 0;
+  winnerEl.style.display = 'none';
+  gameState = start ? 'fighting' : 'setup';
+  setWeaponsLocked(!!start);
+  lastHUD = '';
+}
+
+function setWeaponsLocked(locked) {
+  weaponSelect.classList.toggle('locked', locked);
+}
+
+/* ---------------- UPDATE ---------------- */
+function update(dt) {
+  time += dt;
+  if (shake > 0) shake = Math.max(0, shake - dt * 30);
+
+  // Outside a match only idle animation and lingering effects move.
+  if (!fighting()) { updateEffects(dt); refreshHUD(); return; }
+
+  // Shared timers — attack cooldown, dagger combo, block, vulnerable, stun
+  [player, ai].forEach(f => {
+    if (f.attackCooldown > 0) f.attackCooldown = Math.max(0, f.attackCooldown - dt);
+    if (f.blockCooldown > 0) f.blockCooldown = Math.max(0, f.blockCooldown - dt);
+    if (f.comboWindow > 0) f.comboWindow = Math.max(0, f.comboWindow - dt);
+    if (f.d2Unlock > 0) f.d2Unlock = Math.max(0, f.d2Unlock - dt);
+    if (f.blockTime > 0) {
+      f.blockTime -= dt;
+      if (f.blockTime <= 0) {
+        f.blockTime = 0;
+        if (!f.blockSuccess) f.vulnTime = VULN_TIME;   // whiffed block = vulnerable
+        f.blockSuccess = false;
+        if (f === ai) f.blockCooldown = 1.8;
+      }
+    }
+    if (f.vulnTime > 0) f.vulnTime = Math.max(0, f.vulnTime - dt);
+    if (f.stunTime > 0) {
+      f.stunTime -= dt;
+      if (f.stunTime <= 0) {
+        f.stunTime = 0;
+        if (f === ai) f.attackTimer = 0.4 + Math.random() * 0.4;
+      }
+    }
+  });
+
+  // Player movement — rooted while blocking or stunned
+  player.moving = false;
+  if (player.blockTime <= 0 && player.stunTime <= 0) {
+    const inputLeft = keys.left || buttons.left;
+    const inputRight = keys.right || buttons.right;
+    const speed = player.grounded ? PLAYER_SPEED : PLAYER_SPEED * 0.85;
+    if (inputLeft && !inputRight) { player.x -= speed * dt; player.moving = true; }
+    else if (inputRight && !inputLeft) { player.x += speed * dt; player.moving = true; }
+  }
+  player.x = clamp(player.x, 80, W - 80);
+  if (player.moving && player.grounded) player.walkPhase += dt * 13;
+
+  // Player jump (W or Space)
+  if (jumpBuffer > 0) jumpBuffer -= dt;
+  if (jumpBuffer > 0 && player.grounded && player.blockTime <= 0 && player.stunTime <= 0) {
+    player.grounded = false;
+    player.vy = JUMP_VELOCITY;
+    player.airY = 1;
+    jumpBuffer = 0;
+    spawnParticles(player.x, GROUND - 4, 8, '#d7ccc8');
+  }
+  updateBody(player, dt);
+
+  // AI jump — it hops when close, which is also how it sets up its own criticals
+  if (ai.jumpTimer > 0) ai.jumpTimer -= dt;
+  if (ai.jumpTimer <= 0) {
+    ai.jumpTimer = 2.0 + Math.random() * 2.5;
+    if (ai.grounded && ai.stunTime <= 0 && ai.blockTime <= 0 && !ai.attacking &&
+        player.vulnTime <= 0 && Math.abs(ai.x - player.x) < 300) {
+      ai.grounded = false;
+      ai.vy = JUMP_VELOCITY;
+      ai.airY = 1;
+      spawnParticles(ai.x, GROUND - 4, 8, '#d7ccc8');
+    }
+  }
+
+  // AI movement — close the gap when out of reach, shuffle when inside it.
+  aiMove = 0;
+  if (ai.stunTime <= 0 && ai.blockTime <= 0) {
+    const gap = ai.x - player.x;                 // > 0: the AI starts on the right
+    const ideal = fighterReach(ai) - 25;         // sit just inside its own reach
+    const punish = player.vulnTime > 0 || player.stunTime > 0;
+    if (gap > ideal || punish) aiMove = -1;      // too far (or a free hit) → advance
+    else if (gap < MIN_DIST + 25) aiMove = 1;    // crowded → back off
+    else {
+      // In the pocket: drift in and out so its timing is harder to read.
+      if (ai.patrolTimer <= 0) {
+        ai.patrolTimer = 0.7 + Math.random() * 1.1;
+        ai.patrolDir = Math.random() < 0.5 ? -1 : 1;
+      }
+      ai.patrolTimer -= dt;
+      aiMove = ai.patrolDir * 0.5;
+    }
+  }
+  ai.moving = aiMove !== 0;
+  const aiSpeed = ai.grounded ? AI_SPEED : AI_SPEED * 0.85;
+  if (ai.moving) { ai.x += aiMove * aiSpeed * dt; if (ai.grounded) ai.walkPhase += dt * 13; }
+  ai.x = clamp(ai.x, 80, W - 80);
+  updateBody(ai, dt);
+
+  // Separation — a stunned/blocking AI gives no ground, so you bounce off it
+  if (ai.x - player.x < MIN_DIST) {
+    if (ai.stunTime > 0 || ai.blockTime > 0) player.x = ai.x - MIN_DIST;
+    else {
+      player.x = Math.max(80, ai.x - MIN_DIST);
+      if (ai.x - player.x < MIN_DIST) ai.x = Math.min(W - 80, player.x + MIN_DIST);
+    }
+  }
+
+  updateAttack(ai, dt, player);
+  updateAttack(player, dt, ai);
+
+  updateEffects(dt);
+  refreshHUD();
+}
+
+function updateBody(f, dt) {
+  if (f.grounded) return;
+  f.vy -= GRAVITY * dt;
+  f.airY += f.vy * dt;
+  if (f.airY <= 0) {
+    f.airY = 0; f.vy = 0; f.grounded = true;
+    spawnParticles(f.x, GROUND - 2, 10, '#bcaaa4');
+    if (f === player) shake = Math.max(shake, 2);
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.gravity || 0) * dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = texts.length - 1; i >= 0; i--) {
+    texts[i].life -= dt; texts[i].y += texts[i].vy * dt;
+    if (texts[i].life <= 0) texts.splice(i, 1);
+  }
+}
+
+/* ---------------- HUD ----------------
+   Writing the DOM every frame thrashes layout, so a cheap signature string
+   guards every update: if nothing meaningful changed, touch nothing.        */
+let lastHUD = '';
+function refreshHUD() {
+  const signature = [
+    Math.ceil(player.hp), Math.ceil(ai.hp),
+    player.attackCooldown.toFixed(1), player.weapon, ai.weapon, gameState,
+    player.comboWindow > 0, player.d2Unlock > 0,
+    player.stunTime > 0, ai.stunTime > 0, player.blockTime > 0, ai.blockTime > 0,
+    player.vulnTime > 0, ai.vulnTime > 0, isFalling(player), aiMove
+  ].join('|');
+  if (signature === lastHUD) return;
+  lastHUD = signature;
+
+  playerBar.style.width = (player.hp / player.maxHp * 100) + '%';
+  aiBar.style.width = (ai.hp / ai.maxHp * 100) + '%';
+  playerText.textContent = Math.ceil(player.hp) + ' / ' + player.maxHp + ' HP';
+  aiText.textContent = Math.ceil(ai.hp) + ' / ' + ai.maxHp + ' HP';
+
+  const wpn = WEAPONS[player.weapon];
+  const comboReady = player.comboWindow > 0 && player.d2Unlock <= 0;
+  if (gameState !== 'fighting') {
+    attackBtn.textContent = wpn.icon + ' ATTACK (J)';
+    attackBtn.classList.remove('cooldown');
+  } else if (player.attackCooldown > 0) {
+    attackBtn.textContent = '⏳ ' + player.attackCooldown.toFixed(1) + 's';
+    attackBtn.classList.add('cooldown');
+  } else if (player.weapon === 'dagger') {
+    attackBtn.textContent = (comboReady ? '🗡️ STAB ②' : '🗡️ STAB ①') + ' (J)';
+    attackBtn.classList.remove('cooldown');
+  } else {
+    attackBtn.textContent = wpn.icon + ' ATTACK (J)';
+    attackBtn.classList.remove('cooldown');
+  }
+
+  let status;
+  if (gameState === 'setup') status = '🛡️ Pick your weapon and the AI weapon, then press START MATCH.';
+  else if (gameState === 'over') status = winnerTitle.textContent + ' Pick new weapons, then NEXT MATCH.';
+  else if (player.stunTime > 0) status = '⭐ YOU ARE STUNNED!';
+  else if (ai.stunTime > 0) status = '⭐ AI STUNNED! Hit it now!';
+  else if (player.blockTime > 0) status = '🛡️ BLOCKING — waiting for the AI to strike!';
+  else if (ai.blockTime > 0) status = '🛡️ AI IS BLOCKING! Hitting it will stun YOU!';
+  else if (player.vulnTime > 0) status = '⚠️ YOU ARE VULNERABLE — the AI is pouncing!';
+  else if (ai.vulnTime > 0) status = '⚠️ AI IS VULNERABLE — you deal 1.5× damage!';
+  else if (isFalling(player)) status = '💥 Falling — press J now for a CRITICAL!';
+  else if (player.weapon === 'dagger' && player.comboWindow > 0 && player.d2Unlock > 0)
+    status = '🗡️ Combo open — stab ② is almost ready...';
+  else if (player.weapon === 'dagger' && player.comboWindow > 0)
+    status = '🗡️ STAB ② NOW — or the combo resets to ①!';
+  else if (player.attackCooldown > 0)
+    status = '⚔️ Attack recovering... ' + player.attackCooldown.toFixed(1) + 's';
+  else if (aiMove < 0) status = '🔴 The AI is closing in!';
+  else if (aiMove > 0) status = '🔴 The AI is backing off.';
+  else status = '⚔️ Attack ready — press J to strike!';
+
+  if (statusEl.textContent !== status) statusEl.textContent = status;
+}
+
+/* ---------------- DRAWING ---------------- */
+function interpKey(key, p) {
+  for (let i = 0; i < key.length - 1; i++) {
+    if (p <= key[i + 1].p) {
+      const t = (p - key[i].p) / (key[i + 1].p - key[i].p);
+      return {
+        hx: key[i].hx + (key[i + 1].hx - key[i].hx) * t,
+        hy: key[i].hy + (key[i + 1].hy - key[i].hy) * t,
+        a:  key[i].a  + (key[i + 1].a  - key[i].a)  * t
+      };
+    }
+  }
+  return key[key.length - 1];
+}
+
+/* One blocking stance per weapon, picked by WEAPONS[x].blockStance:
+   'shield'        → sword angled up, the round shield drawn in front
+   'vertical-haft' → the axe held straight up (identical drawing, new pose)
+   'crossed'       → one blade of the X, the other is mirrored in
+                     drawBlockingExtras, both handles pointing down          */
+const BLOCK_POSE = {
+  'shield':        { hx: 26, hy: -100, a: -0.5 },
+  'vertical-haft': { hx: 30, hy: -96,  a: -Math.PI / 2 },
+  'crossed':       { hx: 22, hy: -84,  a: -1.05 }
+};
+
+function getPose(f) {
+  if (f.blockTime > 0) return BLOCK_POSE[WEAPONS[f.weapon].blockStance];
+  if (f.critAttack && f.attacking) {
+    return interpKey([
+      { p: 0,    hx: 24, hy: -104, a: -0.65 },
+      { p: 0.55, hx: 42, hy: -76,  a: 1.15  },
+      { p: 1,    hx: 24, hy: -104, a: -0.65 }
+    ], Math.min(1, f.attackTime / f.attackDuration));
+  }
+  if (!f.attacking) {
+    if (isFalling(f)) return { hx: 34, hy: -90 + Math.sin(time * 10) * 1.5, a: 0.45 };
+    return {
+      hx: 24, hy: -104 + Math.sin(time * 3 + f.phase) * 2,
+      a: -0.65 + Math.sin(time * 2.2 + f.phase) * 0.07
+    };
+  }
+  return interpKey([
+    { p: 0,    hx: 24,  hy: -104, a: -0.65 },
+    { p: 0.35, hx: -16, hy: -138, a: -2.35 },
+    { p: 0.68, hx: 38,  hy: -82,  a: 0.85  },
+    { p: 1,    hx: 24,  hy: -104, a: -0.65 }
+  ], Math.min(1, f.attackTime / f.attackDuration));
+}
+
+// Steel round shield — deliberately grey/steel, never blue.
+function drawRoundShield(x, y, r) {
+  ctx.fillStyle = '#7f8c8d';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#566573'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y - r + 3); ctx.lineTo(x, y + r - 3); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - r + 3, y); ctx.lineTo(x + r - 3, y); ctx.stroke();
+  ctx.fillStyle = '#aab7b8';
+  ctx.beginPath(); ctx.arc(x, y, r * 0.25, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawLegs(f, c) {
+  let f1x, f1y, f2x, f2y;
+  if (f.moving && f.grounded) {
+    const s = Math.sin(f.walkPhase);
+    f1x = s * 20;  f1y = -Math.max(0, Math.cos(f.walkPhase)) * 6;
+    f2x = -s * 20; f2y = -Math.max(0, -Math.cos(f.walkPhase)) * 6;
+  } else if (!f.grounded) { f1x = 12; f1y = 6; f2x = -10; f2y = 14; }
+  else { f1x = 17; f1y = 0; f2x = -15; f2y = 0; }
+
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.moveTo(0, -68); ctx.lineTo(f2x, f2y); ctx.stroke();
+  ctx.strokeStyle = c.primary;
+  ctx.beginPath(); ctx.moveTo(0, -68); ctx.lineTo(f1x, f1y); ctx.stroke();
+  ctx.fillStyle = '#222';
+  ctx.fillRect(f1x - 4, f1y - 4, 16, 7);
+  ctx.fillRect(f2x - 4, f2y - 4, 16, 7);
+}
+
+function drawTorsoAndHead(f, c) {
+  ctx.fillStyle = c.primary;
+  ctx.beginPath(); ctx.moveTo(-11, -118); ctx.lineTo(13, -118); ctx.lineTo(11, -64); ctx.lineTo(-13, -64); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c.light;
+  ctx.beginPath(); ctx.moveTo(-6, -114); ctx.lineTo(9, -114); ctx.lineTo(8, -78); ctx.lineTo(-7, -78); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f4d03f'; ctx.fillRect(-12, -72, 25, 6);
+
+  ctx.fillStyle = '#f1c27d'; ctx.beginPath(); ctx.arc(4, -132, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#95a5a6'; ctx.beginPath(); ctx.arc(4, -134, 12, Math.PI, 0); ctx.fill();
+  ctx.strokeStyle = c.accent; ctx.lineWidth = 3;                       // helmet plume
+  ctx.beginPath(); ctx.moveTo(-8, -138);
+  ctx.quadraticCurveTo(-20, -142 + Math.sin(time * 4 + f.phase) * 2, -24, -128); ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(11, -132, 1.8, 0, Math.PI * 2); ctx.fill();
+}
+
+// The back arm carries the round shield ONLY for the sword, and ONLY while it
+// is not blocking — blocking moves that shield to the front of the body.
+// Axe and dagger fighters never have one at all.
+function drawBackArm(f, c) {
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(-5, -112); ctx.lineTo(-19, -92); ctx.stroke();
+  if (WEAPONS[f.weapon].shield === 'round' && f.blockTime <= 0) {
+    drawRoundShield(-22, -86, 14);
+  } else {
+    ctx.fillStyle = '#f1c27d';
+    ctx.beginPath(); ctx.arc(-20, -90, 5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// Weapon-specific slash arc — the axe sweeps widest, the daggers tightest.
+function drawSlashArc(f) {
+  if (!f.attacking) return;
+  const p = f.attackTime / f.attackDuration;
+  if (p <= 0.35 || p >= 0.8) return;
+  ctx.save();
+  ctx.globalAlpha = 0.35 + 0.4 * (1 - Math.abs(p - 0.57) / 0.23);
+  ctx.strokeStyle = f.critAttack ? '#ffeb3b' : '#fff';
+  ctx.lineWidth = f.critAttack ? 9 : 7;
+  const r = f.weapon === 'axe' ? 66 : f.weapon === 'dagger' ? 42 : 54;
+  ctx.beginPath(); ctx.arc(6, -110, r, -2.2, f.critAttack ? 1.15 : 0.9); ctx.stroke();
+  ctx.restore();
+}
+
+// Long haft plus a flared crescent head with a small beard, mounted near the tip.
+function drawAxe(pose) {
+  const L = WEAPONS.axe.bladeLen;
+  const tipX = pose.hx + Math.cos(pose.a) * L;
+  const tipY = pose.hy + Math.sin(pose.a) * L;
+  ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(pose.hx - Math.cos(pose.a) * 12, pose.hy - Math.sin(pose.a) * 12);
+  ctx.lineTo(tipX, tipY); ctx.stroke();
+
+  const hx2 = pose.hx + Math.cos(pose.a) * (L - 14);
+  const hy2 = pose.hy + Math.sin(pose.a) * (L - 14);
+  const perp = pose.a + Math.PI / 2;
+  ctx.fillStyle = '#bdc3c7'; ctx.strokeStyle = '#7f8c8d'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(hx2 + Math.cos(perp) * 4, hy2 + Math.sin(perp) * 4);
+  ctx.quadraticCurveTo(hx2 + Math.cos(perp) * 22 + Math.cos(pose.a) * 10,
+                       hy2 + Math.sin(perp) * 22 + Math.sin(pose.a) * 10,
+                       hx2 + Math.cos(perp) * 15 + Math.cos(pose.a) * 14,
+                       hy2 + Math.sin(perp) * 15 + Math.sin(pose.a) * 14);
+  ctx.lineTo(hx2 + Math.cos(perp) * 8, hy2 + Math.sin(perp) * 8);
+  ctx.lineTo(hx2 - Math.cos(perp) * 8, hy2 - Math.sin(perp) * 8);
+  ctx.quadraticCurveTo(hx2 - Math.cos(perp) * 22 - Math.cos(pose.a) * 10,
+                       hy2 - Math.sin(perp) * 22 - Math.sin(pose.a) * 10,
+                       hx2 - Math.cos(perp) * 4, hy2 - Math.sin(perp) * 4);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath(); ctx.arc(hx2, hy2, 3.5, 0, Math.PI * 2); ctx.fill();
+}
+
+// Straight blade + cross-guard. The grip is drawn on the OPPOSITE side of the
+// blade, i.e. behind the hand — so a raised dagger reads with its handle down.
+function drawBlade(pose, L, guardColor, gripLen) {
+  const tipX = pose.hx + Math.cos(pose.a) * L;
+  const tipY = pose.hy + Math.sin(pose.a) * L;
+  ctx.strokeStyle = '#ecf0f1'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(pose.hx, pose.hy); ctx.lineTo(tipX, tipY); ctx.stroke();
+  const perp = pose.a + Math.PI / 2;
+  const gx = pose.hx + Math.cos(pose.a) * 6, gy = pose.hy + Math.sin(pose.a) * 6;
+  ctx.strokeStyle = guardColor; ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(gx + Math.cos(perp) * 8, gy + Math.sin(perp) * 8);
+  ctx.lineTo(gx - Math.cos(perp) * 8, gy - Math.sin(perp) * 8);
+  ctx.stroke();
+  ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(pose.hx, pose.hy);
+  ctx.lineTo(pose.hx - Math.cos(pose.a) * gripLen, pose.hy - Math.sin(pose.a) * gripLen);
+  ctx.stroke();
+}
+
+// The off-hand blade, hanging low. A dagger — not a shield.
+function drawIdleSecondDagger() {
+  ctx.strokeStyle = '#bdc3c7'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-22, -84); ctx.lineTo(-8, -68); ctx.stroke();
+  ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-22, -84); ctx.lineTo(-30, -93); ctx.stroke();
+}
+
+function drawWeapon(f, pose) {
+  if (f.weapon === 'axe') {
+    drawAxe(pose);
+  } else if (f.weapon === 'dagger') {
+    drawBlade(pose, WEAPONS.dagger.bladeLen, '#a04000', 8);
+    if (f.blockTime <= 0) drawIdleSecondDagger();
+  } else {
+    drawBlade(pose, WEAPONS.sword.bladeLen, '#f4d03f', 11);
+  }
+}
+
+// Worn by EVERY blocking fighter, whatever weapon they hold.
+function drawChestShield() {
+  ctx.fillStyle = '#95a5a6'; ctx.strokeStyle = '#5d6d7e'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -112); ctx.lineTo(10, -112); ctx.lineTo(10, -96);
+  ctx.quadraticCurveTo(10, -86, 1, -82);
+  ctx.quadraticCurveTo(-8, -86, -8, -96);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#ecf0f1'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(1, -110); ctx.lineTo(1, -85); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-6, -102); ctx.lineTo(8, -102); ctx.stroke();
+  ctx.fillStyle = '#ecf0f1';
+  [[-5, -109], [7, -109], [-5, -96], [7, -96]].forEach(p => {
+    ctx.beginPath(); ctx.arc(p[0], p[1], 1.2, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function drawBlockingExtras(f, c) {
+  const stance = WEAPONS[f.weapon].blockStance;
+
+  if (stance === 'vertical-haft') {
+    // The axe is NOT redrawn — only the pose changed. The free hand reaches up
+    // so one fist grips the TOP of the haft and the other grips the BOTTOM.
+    ctx.strokeStyle = c.primary; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-5, -112); ctx.lineTo(30, -150); ctx.stroke();
+    ctx.fillStyle = '#f1c27d';
+    ctx.beginPath(); ctx.arc(30, -150, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(30, -96, 5.5, 0, Math.PI * 2); ctx.fill();
+  } else if (stance === 'crossed') {
+    // The second blade mirrors the first to close the X, handle at the bottom.
+    ctx.strokeStyle = '#bdc3c7'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(40, -84); ctx.lineTo(16, -126); ctx.stroke();
+    ctx.strokeStyle = '#a04000'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(37, -92); ctx.lineTo(49, -86); ctx.stroke();
+    ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(40, -84); ctx.lineTo(47, -72); ctx.stroke();
+    ctx.strokeStyle = c.primary; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-5, -112); ctx.lineTo(46, -76); ctx.stroke();
+    ctx.fillStyle = '#f1c27d';
+    ctx.beginPath(); ctx.arc(46, -76, 5, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // Sword & shield: the shield has left the back arm and now guards the front.
+    drawRoundShield(32, -104, 18);
+  }
+
+  drawChestShield();
+}
+
+function drawFighter(f) {
+  ctx.save();
+  const shadowScale = clamp(1 - f.airY / 260, 0.55, 1);
+  ctx.fillStyle = 'rgba(0,0,0,' + clamp(0.35 - f.airY * 0.0009, 0.12, 0.35) + ')';
+  ctx.beginPath(); ctx.ellipse(f.x, GROUND + 8, 42 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2); ctx.fill();
+
+  const bob = (!f.moving && f.grounded) ? Math.sin(time * 2 + f.phase) * 1.5 : 0;
+  ctx.translate(f.x, GROUND - f.airY + bob);
+  if (f.ko) ctx.rotate(1.25 * f.facing);
+  ctx.scale(f.facing, 1);            // everything below is drawn facing right
+  const c = f.colors;
+
+  drawLegs(f, c);
+  drawBackArm(f, c);
+  drawTorsoAndHead(f, c);
+  drawSlashArc(f);
+
+  const pose = getPose(f);
+  ctx.strokeStyle = c.primary; ctx.lineWidth = 9;      // the weapon arm
+  ctx.beginPath(); ctx.moveTo(7, -112); ctx.lineTo(pose.hx, pose.hy); ctx.stroke();
+  drawWeapon(f, pose);
+
+  if (f.blockTime > 0) {
+    drawBlockingExtras(f, c);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(-18, -172, 36, 6);   // block timer
+    ctx.fillStyle = '#5dade2';
+    ctx.fillRect(-18, -172, 36 * clamp(f.blockTime / BLOCK_TIME, 0, 1), 6);
+  }
+
+  if (f.vulnTime > 0) {
+    ctx.strokeStyle = 'rgba(255,50,50,' + (0.6 + 0.4 * Math.sin(time * 12)) + ')';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, -105, 54, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  if (f.stunTime > 0) {
+    for (let i = 0; i < 3; i++) {
+      const ang = time * 4 + i * 2.094;
+      ctx.fillStyle = '#f4d03f';
+      ctx.strokeStyle = '#7d6608'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(4 + Math.cos(ang) * 18, -148 + Math.sin(ang) * 6, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+
+  if (f.hitFlash > 0) {
+    ctx.globalAlpha = Math.min(1, f.hitFlash);
+    ctx.strokeStyle = '#ff5252'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, -105, 52, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+// HP bar floating above each fighter (world space, outside the mirror).
+function drawFighterHPBar(f) {
+  const w = 76, h = 8;
+  const x = f.x - w / 2, y = GROUND - f.airY - 198;
+  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = '#3d0806'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = f === player ? '#5dade2' : '#e74c3c';
+  ctx.fillRect(x, y, w * clamp(f.hp / f.maxHp, 0, 1), h);
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+
+function drawBackground() {
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#16265c'); sky.addColorStop(0.45, '#3b5ea8');
+  sky.addColorStop(0.72, '#ff8c42'); sky.addColorStop(0.8, '#ffd194');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+  const sun = ctx.createRadialGradient(480, 220, 10, 480, 220, 95);
+  sun.addColorStop(0, 'rgba(255,240,180,1)'); sun.addColorStop(1, 'rgba(255,180,80,0)');
+  ctx.fillStyle = sun; ctx.beginPath(); ctx.arc(480, 220, 95, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  for (let i = 0; i < 5; i++) {
+    const x = ((time * 12 * (i % 2 + 1) + i * 230) % (W + 260)) - 130;
+    const y = 55 + i * 28;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 45, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 35, y + 4, 35, 11, 0, 0, Math.PI * 2);
+    ctx.ellipse(x - 35, y + 4, 32, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = 'rgba(44,62,80,0.85)';
+  ctx.beginPath();
+  ctx.moveTo(0, 460); ctx.lineTo(120, 350); ctx.lineTo(260, 420); ctx.lineTo(400, 330);
+  ctx.lineTo(560, 425); ctx.lineTo(700, 355); ctx.lineTo(840, 420); ctx.lineTo(960, 365);
+  ctx.lineTo(960, 460); ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = '#5d4037'; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.fillStyle = '#8d6e63'; ctx.fillRect(0, GROUND, W, 12);
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2;
+  for (let x = 0; x <= W; x += 60) { ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, H); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(0, 500); ctx.lineTo(W, 500); ctx.stroke();
+
+  [90, 870].forEach(x => {
+    ctx.strokeStyle = '#4e342e'; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, GROUND - 95); ctx.stroke();
+    const flick = Math.sin(time * 11 + x) * 3;
+    ctx.fillStyle = '#ff9800'; ctx.beginPath(); ctx.ellipse(x, GROUND - 102, 8 + flick, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffeb3b'; ctx.beginPath(); ctx.ellipse(x, GROUND - 100, 4, 8, 0, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function drawSetupHint() {
+  ctx.save();
+  ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center';
+  ctx.globalAlpha = 0.55 + 0.45 * Math.sin(time * 3);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 5;
+  ctx.strokeText('PICK YOUR WEAPONS', W / 2, 92);
+  ctx.fillStyle = '#f4d03f';
+  ctx.fillText('PICK YOUR WEAPONS', W / 2, 92);
+  ctx.restore();
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  drawBackground();
+  drawFighter(player);
+  drawFighter(ai);
+  drawFighterHPBar(player);
+  drawFighterHPBar(ai);
+
+  particles.forEach(p => {
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  texts.forEach(t => {
+    ctx.globalAlpha = clamp(t.life / t.max, 0, 1);
+    ctx.font = 'bold ' + (t.size || 20) + 'px Arial'; ctx.textAlign = 'center';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+  });
+  ctx.globalAlpha = 1;
+
+  if (gameState === 'setup') drawSetupHint();
+  ctx.restore();
+}
+
+function loop(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------------- CONTROLS ---------------- */
+function bindHold(el, side) {
+  const on = e => { e.preventDefault(); ensureAudio(); buttons[side] = true; el.classList.add('pressed'); };
+  const off = e => { e.preventDefault(); buttons[side] = false; el.classList.remove('pressed'); };
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointerleave', off);
+  el.addEventListener('pointercancel', off);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+bindHold(document.getElementById('leftBtn'), 'left');
+bindHold(document.getElementById('rightBtn'), 'right');
+
+const jumpBtn = document.getElementById('jumpBtn');
+jumpBtn.addEventListener('pointerdown', e => { e.preventDefault(); ensureAudio(); jumpBuffer = 0.15; jumpBtn.classList.add('pressed'); });
+jumpBtn.addEventListener('pointerup', e => { e.preventDefault(); jumpBtn.classList.remove('pressed'); });
+jumpBtn.addEventListener('pointerleave', () => jumpBtn.classList.remove('pressed'));
+jumpBtn.addEventListener('pointercancel', () => jumpBtn.classList.remove('pressed'));
+jumpBtn.addEventListener('contextmenu', e => e.preventDefault());
+
+// Left-click on the canvas = attack
+canvas.addEventListener('pointerdown', e => {
+  if (e.button === 0) { ensureAudio(); tryPlayerAttack(); }
+});
+
+attackBtn.addEventListener('pointerdown', e => { e.preventDefault(); ensureAudio(); tryPlayerAttack(); attackBtn.classList.add('pressed'); });
+attackBtn.addEventListener('pointerup', e => { e.preventDefault(); attackBtn.classList.remove('pressed'); });
+attackBtn.addEventListener('pointerleave', () => attackBtn.classList.remove('pressed'));
+attackBtn.addEventListener('pointercancel', () => attackBtn.classList.remove('pressed'));
+
+const blockBtn = document.getElementById('blockBtn');
+blockBtn.addEventListener('pointerdown', e => { e.preventDefault(); tryBlock(); blockBtn.classList.add('pressed'); });
+blockBtn.addEventListener('pointerup', e => { e.preventDefault(); blockBtn.classList.remove('pressed'); });
+blockBtn.addEventListener('pointerleave', () => blockBtn.classList.remove('pressed'));
+blockBtn.addEventListener('pointercancel', () => blockBtn.classList.remove('pressed'));
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = true; e.preventDefault(); ensureAudio(); }
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; e.preventDefault(); ensureAudio(); }
+  if (e.code === 'Space' || e.code === 'KeyW') {       // jump = W or Space Bar
+    if (!e.repeat) jumpBuffer = 0.15;
+    e.preventDefault(); ensureAudio();
+  }
+  if (e.code === 'KeyJ' && !e.repeat) { tryPlayerAttack(); e.preventDefault(); }   // attack
+  if (e.code === 'KeyF' && !e.repeat) { tryBlock(); e.preventDefault(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+});
+
+document.getElementById('restartBtn').addEventListener('click', () => {
+  ensureAudio();
+  resetMatch(fighting());        // Restart re-runs the current match setup
+});
+document.getElementById('playAgainBtn').addEventListener('click', () => {
+  ensureAudio();
+  resetMatch(false);             // back to the weapon screen
+  startMatchBtn.textContent = '⚔️ START MATCH';
+});
+
+const soundBtn = document.getElementById('soundBtn');
+soundBtn.addEventListener('click', () => {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? '🔊 Sound' : '🔇 Muted';
+  if (soundOn) ensureAudio();
+});
+
+/* ---------------- WEAPON SELECTION ---------------- */
+const WEAPON_BUTTONS = {
+  player: [['pSwordBtn', 'sword'], ['pAxeBtn', 'axe'], ['pDaggerBtn', 'dagger']],
+  ai:     [['aSwordBtn', 'sword'], ['aAxeBtn', 'axe'], ['aDaggerBtn', 'dagger']]
+};
+
+function applyWeapon(which, weapon) {
+  const f = which === 'player' ? player : ai;
+  f.weapon = weapon;
+  f.attackDuration = WEAPONS[weapon].attackDuration;
+  f.activeDagger = 0; f.comboWindow = 0; f.d2Unlock = 0;
+  (which === 'player' ? playerWeaponLabel : aiWeaponLabel).textContent =
+    '(' + WEAPONS[weapon].icon + ' ' + WEAPONS[weapon].name + ')';
+  lastHUD = '';                  // force the HUD/status line to refresh
+}
+
+function selectWeapon(which, weapon) {
+  if (fighting()) return;        // locked for the entire match
+  applyWeapon(which, weapon);
+  WEAPON_BUTTONS[which].forEach(pair =>
+    document.getElementById(pair[0]).classList.toggle('selected', pair[1] === weapon));
+}
+
+Object.keys(WEAPON_BUTTONS).forEach(which => {
+  WEAPON_BUTTONS[which].forEach(pair => {
+    document.getElementById(pair[0]).addEventListener('click', () => {
+      ensureAudio();
+      selectWeapon(which, pair[1]);
+    });
+  });
+});
+
+startMatchBtn.addEventListener('click', () => {
+  ensureAudio();
+  startMatchBtn.textContent = '⚔️ START MATCH';
+  resetMatch(true);
+});
+
+resetMatch(false);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+

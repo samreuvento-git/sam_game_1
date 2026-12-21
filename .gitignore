@@ -1,0 +1,13 @@
+# Python / test runner cache
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

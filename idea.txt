@@ -30,10 +30,10 @@ CORE CONCEPT
     Rus': Kievan golden domes, palisade & snow-dusted earth; Shinobi: moonlit
     bamboo & dark shrine stone; Samurai: Mount Fuji, Torii gate & sakura
     petals) extending continuously down through the ground (`0..H`).
-  - 3+3 clickable live-animated character preview slots (top-left for Blue,
-    top-right for Red) — each card displays its own miniature homeland backdrop
-    (`ensureSlotBg()`), real model, unique looping idle animation (`getMenuIdle()`),
-    name, HP & stats.
+  - 3+3 compact, interactive character preview cards (82×86px, top-left for
+    Blue, top-right for Red) — each card displays its miniature homeland
+    backdrop (`ensureSlotBg()`), hover lift/scale + glow + energized idle,
+    click pop + gold ✓ badge, real model, and stats.
   - Two full-size animated fighters facing off center stage with unique idle
     animations (Crusader salute, Saracen shamshir flourish, Norse axe shoulder
     heave, Rus' berdiche guard, Shinobi crouch/flick, Samurai poised iai-stance),

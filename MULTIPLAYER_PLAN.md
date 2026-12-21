@@ -1,0 +1,139 @@
+# Online 2-player mode: implementation plan
+
+Goal: two people on different computers fight each other in `sword_fighting.html`,
+over the internet, with nothing to install: open a link, share a room code, fight.
+
+Branch: `multi-player`. Each step below is one pull request into `main`, and keeps
+`python3 tests/run.py` green.
+
+---
+
+## 1. Key decisions
+
+| Question | Choice | Why |
+| --- | --- | --- |
+| Who runs the fight? | **Host-authoritative.** The player who creates the room (the *host*, Blue) runs the real game. The other player (the *guest*, Red) only sends key presses and draws what the host sends back. | The game uses `Math.random` in ~50 places and a variable frame time, so two copies of the game would drift apart. With one copy there is nothing to keep in sync and no cheating. |
+| How do the two computers talk? | **WebRTC data channel**, through the free [PeerJS](https://peerjs.com) library and its free public matchmaking server. | Direct computer-to-computer connection, low delay, no server of our own to run or pay for. |
+| Where is the game hosted? | **GitHub Pages** from this repo (it is public). | Free, and gives a link to send to a friend. WebRTC needs `https://`, which Pages provides. |
+| Stay a single HTML file? | **Yes.** PeerJS is loaded from a CDN only when someone picks "Online", so the offline game and the tests never need the internet. | Keeps the project simple and the tests offline. |
+
+**Trade-offs we accept for version 1**
+- The host has a small advantage: their actions apply instantly, the guest's arrive
+  one network trip later (typically 20–80 ms in Europe). Fine between friends; step 7
+  softens it for the guest's own movement.
+- About 1 connection in 10 fails on strict networks (some school or company Wi-Fi)
+  without a relay ("TURN") server. Version 1 shows a clear error; a relay can be added later.
+- WebRTC lets the two players see each other's IP address. Only share room codes
+  with people you know.
+
+---
+
+## 2. How it works
+
+```
+   HOST (Blue)                                   GUEST (Red)
+   ───────────                                   ───────────
+   keyboard ─► Blue inputs ─┐                    keyboard ─► Red inputs
+                            ▼                                    │
+   Red inputs ◄──────── network ◄──────── { left, right, jump, attack, block } (every frame)
+        │
+        ▼
+   update(1/60)  ← the only real game
+        │
+        ├─► draw() on host screen
+        └─► snapshot { fighters, gameState, intro, finisher, events } ──► network ──► apply snapshot
+                                     (30 times a second)                           draw() on guest screen
+```
+
+- **Inputs, not positions**, travel from guest to host: "left is held", "attack was
+  pressed". The host feeds them to Red exactly like local 2P does today
+  (`updateHumanFighter(ai, p2Keys, …)`, `tryFighterAttack(ai)`).
+- **Snapshots** travel from host to guest: both fighters' fields, `gameState`, intro and
+  finisher state, plus a list of one-off **events** since the last snapshot (hit sound,
+  battle cry, particles, floating text). The guest replays events locally, so it gets
+  the same sounds and effects without syncing every particle.
+- The guest blends between the last two snapshots so movement looks smooth at 60 fps.
+
+---
+
+## 3. Steps
+
+Each step lists what changes and how we know it works.
+
+### Step 1: Inputs as data (no network yet)
+Today the keyboard handler calls game functions directly (`tryFighterAttack(ai)` on `'`).
+Change it so each side has an **input record** that `update()` reads:
+`{ left, right, jump, attack, block }` for Blue and for Red.
+- Keyboard → fills the record. AI → fills Red's record. Later, network → fills Red's record.
+- Online, both players use the normal 1P controls (A/D/W, J or click, F) on their own
+  keyboard; whose fighter they drive depends only on host or guest.
+- **Done when:** all existing tests pass unchanged; new `combat` checks drive both
+  fighters only through input records.
+
+### Step 2: Fixed 60 Hz game clock
+`loop()` passes a variable `dt` today. Run `update(1/60)` a whole number of times per
+frame (an "accumulator"), and draw once.
+- Makes host and guest agree on what "one frame" is, and makes snapshots line up.
+- **Done when:** tests pass; the game feels the same on 60 Hz and 144 Hz screens.
+
+### Step 3: Snapshot and events
+- `saveSnapshot()` → a plain object with everything the screen depends on;
+  `applySnapshot(s)` → puts it back. Keep it small: only fields that change.
+- Route effects through one `emit(event)` function (`playHit`, `playBattleCry`,
+  `floatText`, `spawnParticles`, `startFinisher`), so the host can record them.
+- **Done when:** a new `net` test suite checks that saving, changing, then applying a
+  snapshot redraws the exact same pixels (same hash), at several moments of a match.
+
+### Step 4: Connection layer with a test version
+One small interface: `connect(roomCode)`, `send(msg)`, `onMessage(fn)`, `onClose(fn)`.
+Two implementations:
+- **Tab-to-tab** (`BroadcastChannel`): two tabs of the same browser on one computer.
+  For development: test online play with no internet and no second computer.
+- **PeerJS** (WebRTC): the real one.
+- **Done when:** a full match plays between two tabs on one laptop.
+
+### Step 5: Online lobby in the menu
+- Game-mode menu gets a third choice: **Online**, then **Create room** or **Join room**.
+- Create: shows a short room code (e.g. `SWORD-4821`) and "Waiting for friend…".
+- Join: type the code.
+- Each player picks **their own** character in their own menu; choices are sent across;
+  both press **Ready**; the host starts the battle-cry intro for both.
+- Difficulty is hidden (as in local 2P). **Rematch** returns both to the lobby.
+- **Done when:** two people on different networks can connect, pick, fight and rematch.
+
+### Step 6: Publish on GitHub Pages
+- Sam turns on Pages: repo **Settings → Pages → Deploy from branch `main`**.
+- Link to share: `https://samreuvento-git.github.io/sam_game_1/sword_fighting.html`
+  (optionally rename to `index.html` for a shorter link).
+- **Done when:** the link works on both computers.
+
+### Step 7: Make it feel good
+- **Ping display** in the corner (e.g. `42 ms`) and a "Connection lost" screen
+  with **Back to menu**, instead of a frozen game.
+- **Guest movement prediction:** the guest moves their own fighter immediately, then
+  gently corrects to the host's position. Attacks and hits stay host-decided.
+- Pause the match if one side's tab is hidden for more than a few seconds.
+- **Done when:** a 10-minute session between two homes has no freezes and the guest
+  says it feels responsive.
+
+### Later (not in version 1)
+- Relay (TURN) server for strict networks.
+- Fairer timing for the host (delay their inputs by half the ping).
+- Spectators, best-of-3, public room list.
+
+---
+
+## 4. Testing
+
+- Existing suites stay green after every step (they never touch the network).
+- New `net` suite (step 3): snapshot round-trips and event replay, offline.
+- Manual check for steps 4–7: two tabs on one laptop, then two computers on two
+  different home networks, then one player on a phone hotspot (a "hard" network).
+
+## 5. Open questions for Sam and Cuong
+
+1. Is it OK to depend on the free PeerJS matchmaking server? (No account needed;
+   if it is ever down, online mode is down until we switch to another.)
+2. Should the host always be Blue, or can each player pick a side?
+3. Turn on GitHub Pages for the repo (step 6)? This makes the game playable by
+   anyone with the link.

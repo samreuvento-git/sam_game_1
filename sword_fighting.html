@@ -188,6 +188,49 @@
     font-size: 11px; font-weight: bold; letter-spacing: .5px;
   }
   .mode-opt.selected .mode-active-tag { display: inline-block; }
+  .mode-opt.mode-wide {
+    grid-column: 1 / -1; flex-direction: row; justify-content: center;
+    gap: 18px; padding: 16px 18px; text-align: left;
+  }
+  .mode-opt.mode-wide .mode-emoji { font-size: 40px; line-height: 1; }
+  .mode-opt.mode-wide small { max-width: 460px; }
+
+  /* "Play Online" window: create a room or join one with a 4-letter code. */
+  #onlineModal {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(5, 10, 22, .76); z-index: 23; padding: 16px;
+  }
+  #onlineModal.open { display: flex; }
+  .online-card {
+    width: min(520px, 94vw); color: #fff;
+    background: linear-gradient(180deg, #16243a, #0e1729);
+    border: 2.5px solid #f4d03f; border-radius: 18px; padding: 24px 28px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, .78);
+  }
+  #closeOnlineBtn {
+    border: none; border-radius: 8px; padding: 8px 16px;
+    background: #2c3e50; color: #fff; font-weight: bold; font-size: 14px; cursor: pointer;
+  }
+  .online-card label { display: block; font-size: 14px; margin-bottom: 14px; }
+  .online-card input {
+    margin-top: 6px; width: 100%; box-sizing: border-box; padding: 10px 12px;
+    font-size: 17px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, .25);
+    background: #0b1322; color: #fff;
+  }
+  .online-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .online-actions input {
+    margin: 0; width: 110px; text-transform: uppercase; letter-spacing: 3px; text-align: center;
+  }
+  .online-actions button, #leaveRoomBtn {
+    border: none; border-radius: 10px; padding: 11px 18px; font-size: 16px;
+    font-weight: bold; cursor: pointer; background: #f4d03f; color: #17202a;
+  }
+  #leaveRoomBtn { margin-top: 14px; background: #c0392b; color: #fff; }
+  .online-or { opacity: .75; font-size: 14px; }
+  .online-status { margin-top: 16px; min-height: 22px; font-size: 15px; line-height: 1.5; }
+  .online-status b { color: #f4d03f; font-size: 20px; letter-spacing: 2px; }
+  .online-note { margin: 14px 0 0; font-size: 12.5px; line-height: 1.5; opacity: .75; }
 
   /* Full-screen canvas menu handles selection visually; keep DOM nodes hidden
      so keyboard/combat tests calling selectWeapon / startMatchBtn still pass. */
@@ -366,7 +409,38 @@
         <strong>P1 vs P2</strong>
         <small>Play against a friend on one keyboard: Blue (AWDF + Click) vs Red (JIL;').</small>
       </button>
+      <button type="button" class="mode-opt mode-wide" data-mode="online">
+        <span class="mode-active-tag">ACTIVE</span>
+        <span class="mode-emoji" aria-hidden="true">🌐</span>
+        <span>
+          <strong>Online</strong><br>
+          <small>Fight a friend on another computer: create a room and send them the code.</small>
+        </span>
+      </button>
     </div>
+  </div>
+</div>
+
+<div id="onlineModal" role="dialog" aria-modal="true" aria-labelledby="onlineTitle">
+  <div class="online-card">
+    <div class="gamemode-head">
+      <h2 id="onlineTitle">🌐 Play Online</h2>
+      <button type="button" id="closeOnlineBtn">Close</button>
+    </div>
+    <label>Your name
+      <input id="onlineNick" maxlength="12" placeholder="e.g. Sam" autocomplete="nickname">
+    </label>
+    <div class="online-actions">
+      <button type="button" id="createRoomBtn">Create room</button>
+      <span class="online-or">or join:</span>
+      <input id="joinCode" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+      <button type="button" id="joinRoomBtn">Join</button>
+    </div>
+    <div id="onlineStatus" class="online-status" aria-live="polite"></div>
+    <button type="button" id="leaveRoomBtn" style="display:none">Leave room</button>
+    <p class="online-note">The friend who creates the room plays Blue; the one who joins plays Red.
+      Both use the normal keys: A/D move, W jump, J or click attack, F block.
+      Only share codes with people you know: online play connects your two computers directly.</p>
   </div>
 </div>
 
@@ -555,6 +629,13 @@ function difficultySummary() {
    match. There are no rounds — a single duel decides the match. */
 let gameState = 'setup';
 let gameMode = 'ai';
+// Online play state (see the ONLINE section). role: null | 'host' | 'guest'.
+const net = {
+  role: null, transport: null, connected: false, room: '', nick: '', peerNick: '',
+  events: [], snaps: [], depth: 0, sendAcc: 0, pingAt: 0, pingMs: null, lastHeard: 0,
+  held: { l: false, r: false }, connectTimer: 0, helloTimer: 0, ticker: null,
+  matchStartedAt: 0, lastResult: null
+};
 const fighting = () => gameState === 'fighting';
 
 const INTRO_BEAT_DUR = 1.5;   // each warrior holds spotlight 1.5s (or press Space to advance)
@@ -1764,7 +1845,13 @@ function endMatch(winner) {
   gameState = 'over';
   startFinisher(winner);
   spawnParticles(winner.x, FX.y.victory, 40, PALETTE.gold);
-  if (gameMode === '2p') {
+  netMatchFinished(winner);
+  if (netOnline()) {
+    const name = netSideName(winner === player ? 'blue' : 'red');
+    const mine = (winner === player) === (net.role === 'host');
+    winnerTitle.textContent = mine ? '🏆 YOU WIN!' : '🏆 ' + name.toUpperCase() + ' WINS!';
+    winnerText.textContent = mine ? 'You beat ' + net.peerNick + '!' : name + ' wins the duel. Rematch?';
+  } else if (gameMode === '2p') {
     const pMeta = MENU_CHARS.find(c => c.weapon === winner.weapon) || MENU_CHARS[0];
     const sideName = winner.isPlayer ? 'BLUE (P1) ' + pMeta.title : 'RED (P2) ' + pMeta.enemyTitle;
     winnerTitle.textContent = winner.isPlayer ? '🏆 BLUE (P1) WINS!' : '🏆 RED (P2) WINS!';
@@ -1809,6 +1896,7 @@ function resetMatch(start) {
   winnerEl.style.display = 'none';
   winnerEl.classList.remove('delay-show');
   gameState = start ? 'fighting' : 'setup';
+  if (start) net.matchStartedAt = performance.now() / 1000;
   introTime = 0; introPhase = 0; introPhaseTime = 0;
   introCryP = false; introCryA = false;
   introBlueFocus = 0; introRedFocus = 0;
@@ -1824,6 +1912,7 @@ function resetMatch(start) {
 //   Beat 1 (Red):  after Space or 1.5s, Blue shrinks, Red grows & roars.
 //   After Space or 1.5s more: flashes straight into the duel.
 function startMatchIntro() {
+  if (net.role && !net.connected) return;     // online: wait for the friend to join
   ensureAudio();
   menuHover = null;
   canvas.style.cursor = 'crosshair';
@@ -4238,7 +4327,8 @@ function drawCornerHPBar(f, side) {
   const y = CORNER_HP.padY, h = CORNER_HP.h, w = CORNER_HP.w;
   const slant = h;   // dx === dy => exact 45-degree slanted edge
   const frac = clamp(f.hp / f.maxHp, 0, 1);
-  const label = side === 'left'
+  const label = netOnline() ? netSideName(side === 'left' ? 'blue' : 'red').toUpperCase()
+    : side === 'left'
     ? (gameMode === '2p' ? 'P1 BLUE' : 'YOU')
     : (gameMode === '2p' ? 'P2 RED' : 'ENEMY · ' + getDiff().label.toUpperCase());
   const hpText = Math.ceil(f.hp) + ' / ' + f.maxHp + ' HP';
@@ -4915,6 +5005,24 @@ function drawFullMenu() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  // Online: whose fighter is whose, over each side's carousel.
+  if (netOnline()) {
+    ctx.font = getFont(13);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000';
+    ctx.textAlign = 'left';
+    const p1Head = 'BLUE · ' + netSideName('blue').toUpperCase();
+    const p2Head = 'RED · ' + netSideName('red').toUpperCase();
+    ctx.strokeText(p1Head, 26, 44);
+    ctx.fillStyle = '#7ec8ff';
+    ctx.fillText(p1Head, 26, 44);
+    ctx.textAlign = 'right';
+    ctx.strokeText(p2Head, W - 26, 44);
+    ctx.fillStyle = '#ff7675';
+    ctx.fillText(p2Head, W - 26, 44);
+    ctx.textAlign = 'center';
+  }
+
   // Rounded pill GAMEMODES button centered between the two character selectors.
   const mr = MENU_RECTS.find(r => r.kind === 'mode');
   const mHover = menuHover && menuHover.kind === 'mode';
@@ -4974,7 +5082,7 @@ function drawFullMenu() {
   ctx.fillText('GAMEMODES', 0, -5);
   ctx.font = 'bold 10px Arial';
   ctx.fillStyle = '#eaf2f8';
-  ctx.fillText(is2p ? 'P1 VS P2' : 'P1 VS AI', 0, 9);
+  ctx.fillText(netOnline() ? 'ONLINE · ROOM ' + net.room : is2p ? 'P1 VS P2' : 'P1 VS AI', 0, 9);
   ctx.restore();
 
   // Character Carousel Controls: flanking < / > arrow buttons + 3-character rotating ring!
@@ -5203,8 +5311,11 @@ function drawFullMenu() {
     ctx.textAlign = 'center';
     ctx.font = getFont(14);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
-    const p1Line = 'BLUE:  A / D Move  ·  W Jump  ·  F Block  ·  Left-Click Attack';
-    const p2Line = "RED:   J / L Move  ·  I Jump  ·  ; Block  ·  ' Attack";
+    const p1Line = netOnline() ? 'YOU:  A / D Move  ·  W Jump  ·  F Block  ·  J or Click Attack'
+      : 'BLUE:  A / D Move  ·  W Jump  ·  F Block  ·  Left-Click Attack';
+    const p2Line = !netOnline() ? "RED:   J / L Move  ·  I Jump  ·  ; Block  ·  ' Attack"
+      : net.role === 'host' ? 'Press START MATCH when you are both ready'
+      : 'Pick your Red fighter · ' + net.peerNick + ' starts the match';
     ctx.strokeText(p1Line, W / 2, 488);
     ctx.fillStyle = '#7ec8ff';
     ctx.fillText(p1Line, W / 2, 488);
@@ -5275,6 +5386,12 @@ function openMapSelect() {
   mapBgLastTime = time;
   mapHover = null;
   gameState = 'map_select';
+}
+
+// Back from the map screen to the character menu.
+function closeMapSelect() {
+  gameState = 'setup';
+  settingsWrap.style.display = '';
 }
 
 function drawMapSelect() {
@@ -5787,11 +5904,19 @@ function draw() {
   if (shaking) ctx.restore();
 }
 
-function loop(now) {
-  const dt = Math.min(0.033, (now - last) / 1000);
+// One frame of the game (tests/online_e2e.html calls this directly).
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, 0.033);   // never negative, at most 2 frames
   last = now;
-  update(dt);
+  if (net.role === 'guest' && net.connected) netGuestFrame(dt);   // the host simulates
+  else update(dt);
+  netTick(dt);
+  if (document.hidden) return;        // online & hidden: keep playing, skip the drawing
   draw();
+  netDrawOverlay();
+}
+function loop(now) {
+  frame(now);
   requestAnimationFrame(loop);
 }
 
@@ -5821,6 +5946,7 @@ canvas.addEventListener('pointerleave', () => {
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   ensureAudio();
+  if (net.role === 'guest' && net.connected) { netGuestPointer(e); return; }
   if (gameState === 'intro') {
     if (introPhaseTime >= 0.14) advanceIntro();
     return;
@@ -5843,8 +5969,7 @@ canvas.addEventListener('pointerdown', e => {
       startMatchIntro();
     } else if (hit.kind === 'map_back') {
       playMenuTick();
-      gameState = 'setup';
-      settingsWrap.style.display = '';
+      closeMapSelect();
     }
     return;
   }
@@ -5852,6 +5977,7 @@ canvas.addEventListener('pointerdown', e => {
     const pt = canvasPointFromEvent(e);
     const hit = hitTestMenu(pt.x, pt.y);
     if (!hit) return;
+    if (hit.kind === 'cycle' && hit.side === 'ai' && netOnline()) return;   // online: Red is the friend's
     if (hit.kind === 'cycle') {
       const s = hit.side === 'player' ? 0 : 1;
       carouselTarget[s] += hit.dir;
@@ -5874,7 +6000,12 @@ canvas.addEventListener('pointerdown', e => {
   tryPlayerAttack();
 });
 
+// Typing a name or room code must not move the fighter.
+const isTyping = e => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+
 window.addEventListener('keydown', e => {
+  if (isTyping(e)) return;
+  if (net.role === 'guest' && net.connected) { netGuestKey(e, true); return; }
   if (gameState === 'intro' && (e.code === 'Space' || e.code === 'Enter')) {
     if (!e.repeat && introPhaseTime >= 0.12) advanceIntro();
     e.preventDefault();
@@ -5898,7 +6029,7 @@ window.addEventListener('keydown', e => {
     } else if (e.code === 'Enter' || e.code === 'Space') {
       playMenuTick(); startMatchIntro(); e.preventDefault();
     } else if (e.code === 'Escape') {
-      playMenuTick(); gameState = 'setup'; settingsWrap.style.display = ''; e.preventDefault();
+      playMenuTick(); closeMapSelect(); e.preventDefault();
     }
     return;
   }
@@ -5908,7 +6039,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
-  if (gameMode === '2p') {
+  if (gameMode === '2p' && !net.role) {
     // Blue (P1): A / D / W / F + Left-click
     if (e.code === 'KeyA') { keys.left = true; e.preventDefault(); ensureAudio(); }
     if (e.code === 'KeyD') { keys.right = true; e.preventDefault(); ensureAudio(); }
@@ -5932,6 +6063,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat) { tryBlock(); e.preventDefault(); }
 });
 window.addEventListener('keyup', e => {
+  if (net.role === 'guest' && net.connected) { netGuestKey(e, false); return; }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
   if (e.code === 'KeyJ') p2Keys.left = false;
@@ -5959,13 +6091,18 @@ document.addEventListener('click', e => {
 document.getElementById('restartBtn').addEventListener('click', () => {
   ensureAudio();
   setSettingsOpen(false);
+  if (net.role === 'guest') return;   // online: the host runs the match
   resetMatch(fighting());        // Restart re-runs the current match setup
 });
+function backToMenu() {
+  resetMatch(false);             // back to the weapon screen
+  startMatchBtn.innerHTML = iconHtml('sword') + ' START MATCH';
+}
 document.getElementById('playAgainBtn').addEventListener('click', () => {
   ensureAudio();
   setSettingsOpen(false);
-  resetMatch(false);             // back to the weapon screen
-  startMatchBtn.innerHTML = iconHtml('sword') + ' START MATCH';
+  if (net.role === 'guest' && net.connected) { netAct('menu'); return; }
+  backToMenu();
 });
 
 const soundBtn = document.getElementById('soundBtn');
@@ -5994,12 +6131,18 @@ const closeGamemodeBtn = document.getElementById('closeGamemodeBtn');
 function setGamemodeOpen(open) {
   gamemodeModal.classList.toggle('open', open);
 }
-function selectGamemode(mode) {
-  gameMode = mode === '2p' ? '2p' : 'ai';
+function refreshModeButtons() {
+  const active = net.role ? 'online' : gameMode;
   document.querySelectorAll('#gamemodeModal .mode-opt').forEach(btn => {
-    btn.classList.toggle('selected', btn.dataset.mode === gameMode);
+    btn.classList.toggle('selected', btn.dataset.mode === active);
   });
+}
+function selectGamemode(mode) {
   setGamemodeOpen(false);
+  if (mode === 'online') { setOnlineOpen(true); return; }
+  if (net.role) netLeave();
+  gameMode = mode === '2p' ? '2p' : 'ai';
+  refreshModeButtons();
 }
 document.querySelectorAll('#gamemodeModal .mode-opt').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -6015,7 +6158,8 @@ gamemodeModal.addEventListener('click', e => {
 
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape') {
-    if (gamemodeModal.classList.contains('open')) setGamemodeOpen(false);
+    if (onlineModal.classList.contains('open')) document.getElementById('closeOnlineBtn').click();
+    else if (gamemodeModal.classList.contains('open')) setGamemodeOpen(false);
     else if (keybindsModal.classList.contains('open')) setKeybindsOpen(false);
     else if (settingsWrap.classList.contains('open')) setSettingsOpen(false);
   }
@@ -6087,6 +6231,536 @@ startMatchBtn.addEventListener('click', () => {
   startMatchBtn.innerHTML = iconHtml('sword') + ' START MATCH';
   resetMatch(true);
 });
+
+/* ---------------- ONLINE: two players over the internet ----------------
+   Host-authoritative (see MULTIPLAYER_PLAN.md):
+   - The HOST (Blue, made the room) runs the only real game.
+   - The GUEST (Red) sends its key presses and draws what the host sends:
+     a snapshot 30x a second, plus the one-off events (sounds, particles,
+     text, match flow) recorded since the previous snapshot.
+   Under the hood an online match is local 2P mode (gameMode '2p') whose
+   Red keyboard is on the other computer, so the combat code is shared.
+   Transport: PeerJS (WebRTC), loaded only when someone goes online.
+   Add ?net=tabs to the URL to connect two tabs of one browser instead
+   (no internet needed: for development and tests).                        */
+const NET_PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+const NET_PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
+const NET_ID_PREFIX = 'sam-sword-duel-';
+const NET_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no 0/O or 1/I mix-ups
+const NET_SNAPSHOT_EVERY = 1 / 30;   // seconds between host snapshots
+const NET_RENDER_DELAY = 0.05;       // guest draws 50 ms in the past to blend snapshots
+const NET_PING_EVERY = 1;            // seconds
+const NET_TIMEOUT = 6;               // seconds of silence = connection lost
+const NET_CONNECT_TIMEOUT = 15;      // seconds for a guest to reach the host
+// How the two browsers find a path to each other. STUN works for most home networks.
+// Strict networks (mobile hotspots, school/office Wi-Fi, some routers) also need a
+// TURN relay: add { urls, username, credential } here. PeerJS's own built-in relays
+// (eu-0/us-0.turn.peerjs.com) no longer exist, so they are not used.
+const NET_ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+];
+
+// Functions the host records and the guest replays. Only the outermost call is
+// recorded (endMatch's own particles come with it), so nothing plays twice.
+const NET_REPLAYED = ['playSlash', 'playHit', 'playTing', 'playTun', 'playBattleCry',
+  'spawnParticles', 'floatText', 'startMatchIntro', 'advanceIntro', 'resetMatch', 'endMatch',
+  'openMapSelect', 'closeMapSelect'];
+NET_REPLAYED.forEach(name => {
+  const original = window[name];
+  window[name] = function () {
+    if (net.role !== 'host' || !net.connected || net.depth > 0) return original.apply(this, arguments);
+    net.events.push([name, Array.from(arguments)]);
+    net.depth++;
+    try { return original.apply(this, arguments); } finally { net.depth--; }
+  };
+});
+
+const netNow = () => performance.now() / 1000;
+
+// Fighters travel by name: '@blue' / '@red' become the real objects again on arrival.
+function netEncode(msg) {
+  return JSON.stringify(msg, (k, v) =>
+    v === player ? '@blue' : v === ai ? '@red' :
+    typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+}
+function netDecode(text) {
+  return JSON.parse(text, (k, v) => v === '@blue' ? player : v === '@red' ? ai : v);
+}
+function netSend(msg) {
+  if (net.transport) net.transport.send(netEncode(msg));
+}
+
+const NET_FIGHTER_SKIP = { colors: 1, labels: 1, isPlayer: 1 };
+function netFighterState(f) {
+  const o = {};
+  for (const k in f) if (!NET_FIGHTER_SKIP[k]) o[k] = f[k];
+  return o;
+}
+function netSnapshot() {
+  return {
+    b: netFighterState(player), r: netFighterState(ai),
+    gs: gameState, time, shake,
+    intro: [introTime, introPhase, introPhaseTime, introCryP, introCryA,
+            introBlueFocus, introRedFocus, introCryAgeP, introCryAgeA],
+    fin: finisher,
+    map: [currentMap, mapCarouselTarget, mapBgFade.from, mapBgFade.to, mapBgFade.t]
+  };
+}
+// Draw state `b`, blended from the older state `a` by k (0..1) where that looks smoother.
+function netApplySnapshot(a, b, k) {
+  const lerp = (x, y) => x + (y - x) * k;
+  [[player, 'b'], [ai, 'r']].forEach(([f, key]) => {
+    const A = a[key], B = b[key];
+    Object.assign(f, B);
+    if (A === B) return;
+    if (Math.abs(B.x - A.x) < W / 2) f.x = lerp(A.x, B.x);       // not across a screen-edge wrap
+    f.airY = lerp(A.airY, B.airY);
+    if (B.walkPhase >= A.walkPhase) f.walkPhase = lerp(A.walkPhase, B.walkPhase);
+    if (A.attacking && B.attacking && B.attackTime >= A.attackTime) {
+      f.attackTime = lerp(A.attackTime, B.attackTime);
+    }
+  });
+  gameState = b.gs;
+  time = lerp(a.time, b.time);
+  shake = b.shake;
+  [introTime, introPhase, introPhaseTime, introCryP, introCryA,
+   introBlueFocus, introRedFocus, introCryAgeP, introCryAgeA] = b.intro;
+  if (a.intro[1] === b.intro[1]) introPhaseTime = lerp(a.intro[2], b.intro[2]);
+  finisher = b.fin;
+  if (b.map) {
+    [currentMap, mapCarouselTarget, mapBgFade.from, mapBgFade.to, mapBgFade.t] = b.map;
+  }
+}
+
+/* ---- the guest's frame: no simulation, just blend the latest snapshots ---- */
+function netGuestFrame(dt) {
+  const s = net.snaps;
+  if (!s.length) return;
+  const at = netNow() - NET_RENDER_DELAY;
+  while (s.length > 2 && s[1].at <= at) s.shift();
+  const a = s[0], b = s[1] || s[0];
+  const k = b === a ? 1 : clamp((at - a.at) / (b.at - a.at), 0, 1);
+  netApplySnapshot(a.s, b.s, k);
+  updateEffects(dt);
+  updateMenuMusic(dt);
+}
+
+// Runs every frame on both sides while online: snapshots, ping, time-out.
+function netTick(dt) {
+  if (!net.role || !net.connected) return;
+  const now = netNow();
+  if (net.role === 'host') {
+    net.sendAcc += dt;
+    if (net.sendAcc >= NET_SNAPSHOT_EVERY) {
+      net.sendAcc = 0;
+      netSend({ t: 'snap', s: netSnapshot(), ev: net.events });
+      net.events = [];
+    }
+  }
+  if (now - net.pingAt >= NET_PING_EVERY) {
+    net.pingAt = now;
+    netSend({ t: 'ping', at: performance.now(), l: net.held.l, r: net.held.r });
+  }
+  if (now - net.lastHeard > NET_TIMEOUT) {
+    netLeave('Connection lost: ' + (net.peerNick || 'your friend') + ' stopped answering.');
+  }
+}
+
+function netOnMessage(text) {
+  let m;
+  try { m = netDecode(text); } catch (e) { return; }
+  net.lastHeard = netNow();
+  const host = net.role === 'host';
+  switch (m.t) {
+    case 'ping':
+      if (host) { p2Keys.left = !!m.l; p2Keys.right = !!m.r; }
+      netSend({ t: 'pong', at: m.at });
+      break;
+    case 'pong':
+      net.pingMs = Math.round(performance.now() - m.at);
+      break;
+    case 'hello':                                   // guest -> host
+      if (!host || net.connected) break;
+      net.peerNick = netCleanNick(m.nick) || 'Friend';
+      netSend({ t: 'welcome', nick: net.nick });
+      netConnected();
+      break;
+    case 'welcome':                                 // host -> guest
+      if (host || net.connected) break;
+      net.peerNick = netCleanNick(m.nick) || 'Friend';
+      netConnected();
+      break;
+    case 'snap':                                    // host -> guest
+      if (host) break;
+      m.ev.forEach(([name, args]) => {
+        try { window[name].apply(null, args); } catch (e) { /* cosmetic only */ }
+      });
+      net.snaps.push({ at: netNow(), s: m.s });
+      if (net.snaps.length > 12) net.snaps.shift();
+      break;
+    case 'in':                                      // guest -> host: held keys
+      if (host) { p2Keys.left = !!m.l; p2Keys.right = !!m.r; }
+      break;
+    case 'act':                                     // guest -> host: one-off actions
+      if (host) netHostAction(m);
+      break;
+    case 'bye':
+      netLeave((net.peerNick || 'Your friend') + ' left the room.');
+      break;
+  }
+}
+
+// The guest's buttons, applied on the host exactly like local 2P's Red keys.
+function netHostAction(m) {
+  if (m.a === 'jump') p2JumpBuffer = 0.15;
+  else if (m.a === 'attack') tryFighterAttack(ai);
+  else if (m.a === 'block') tryFighterBlock(ai);
+  else if (m.a === 'advance') { if (gameState === 'intro' && introPhaseTime >= 0.12) advanceIntro(); }
+  else if (m.a === 'pick') {
+    if ((gameState === 'setup' || gameState === 'over') && WEAPONS[m.w]) selectWeapon('ai', m.w);
+  } else if (m.a === 'menu') {
+    if (gameState === 'over') backToMenu();
+  }
+}
+
+/* ---- guest controls: the normal 1P keys, sent to the host ---- */
+function netGuestKey(e, down) {
+  const c = e.code;
+  if (c === 'ArrowLeft' || c === 'KeyA') { netHeld('l', down); e.preventDefault(); return; }
+  if (c === 'ArrowRight' || c === 'KeyD') { netHeld('r', down); e.preventDefault(); return; }
+  if (!down || e.repeat) return;
+  ensureAudio();
+  if (gameState === 'intro' && (c === 'Space' || c === 'Enter')) netAct('advance');
+  else if (c === 'Space' || c === 'KeyW') netAct('jump');
+  else if (c === 'KeyJ') netAct('attack');
+  else if (c === 'KeyF') netAct('block');
+  else return;
+  e.preventDefault();
+}
+function netHeld(key, down) {
+  if (net.held[key] === down) return;
+  net.held[key] = down;
+  netSend({ t: 'in', l: net.held.l, r: net.held.r });
+}
+function netAct(a, w) { netSend({ t: 'act', a, w }); }
+
+function netGuestPointer(e) {
+  if (gameState === 'intro') { netAct('advance'); return; }
+  if (gameState === 'setup') {
+    const pt = canvasPointFromEvent(e);
+    const hit = hitTestMenu(pt.x, pt.y);
+    if (!hit) return;
+    if (hit.kind === 'cycle' && hit.side === 'ai') {
+      const n = MENU_CHARS.length;
+      const cur = Math.max(0, MENU_CHARS.findIndex(c => c.weapon === ai.weapon));
+      carouselTarget[1] += hit.dir;              // animate at once; the host confirms the pick
+      menuCardPop[1] = 1;
+      netAct('pick', MENU_CHARS[(((cur + hit.dir) % n) + n) % n].weapon);
+      playMenuTick();
+    } else if (hit.kind === 'mode') { playMenuTick(); setGamemodeOpen(true); }
+    return;
+  }
+  if (gameState === 'map_select') return;          // the host picks the map
+  if (gameState === 'fighting') netAct('attack');
+}
+
+/* ---- connections ---- */
+// Two tabs of the same browser (URL ?net=tabs): for development and tests.
+function netTabsTransport(room, role, h) {
+  const ch = new BroadcastChannel('sword-duel-' + room);
+  const other = role === 'host' ? 'guest' : 'host';
+  ch.onmessage = e => { if (e.data && e.data.to === role) h.message(e.data.m); };
+  setTimeout(() => { if (role === 'host') h.ready(); else h.open(); }, 0);
+  return {
+    send: m => ch.postMessage({ to: other, m }),
+    close: () => ch.close(),
+    stage: () => 'tabs'
+  };
+}
+
+function netLoadPeerJS() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = NET_PEERJS_URL;
+    s.integrity = NET_PEERJS_SRI;
+    s.crossOrigin = 'anonymous';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("Couldn't load the online library. Are you connected to the internet?"));
+    document.head.appendChild(s);
+  });
+}
+
+// The real one: WebRTC through PeerJS. The room code is the host's peer id.
+function netPeerTransport(room, role, h) {
+  let peer = null, conn = null, closed = false;
+  const useConn = c => {
+    conn = c;
+    c.on('open', () => h.open());
+    c.on('data', d => h.message(String(d)));
+    c.on('close', () => { if (!closed) h.lost(); });
+    c.on('error', () => { if (!closed) h.lost(); });
+  };
+  netLoadPeerJS().then(() => {
+    if (closed) return;
+    const opts = { config: { iceServers: NET_ICE_SERVERS } };
+    peer = role === 'host' ? new Peer(NET_ID_PREFIX + room, opts) : new Peer(opts);
+    peer.on('error', err => { if (!closed) h.error(err.type || 'error', err.message); });
+    if (role === 'host') {
+      peer.on('open', () => h.ready());
+      peer.on('connection', c => {
+        if (conn && conn.open) { c.on('open', () => c.close()); return; }   // one friend per room
+        if (conn) { try { conn.close(); } catch (e) {} }   // an earlier attempt that never opened
+        useConn(c);
+      });
+    } else {
+      peer.on('open', () => useConn(peer.connect(NET_ID_PREFIX + room, { reliable: true })));
+    }
+  }, err => { if (!closed) h.error('load', err.message); });
+  return {
+    send: m => { if (conn && conn.open) conn.send(m); },
+    close: () => { closed = true; try { if (peer) peer.destroy(); } catch (e) {} },
+    // Where a failed join got stuck, for the error message.
+    stage: () => !peer || !peer.open ? 'server'
+      : !conn ? 'room'
+      : conn.peerConnection && conn.peerConnection.iceConnectionState !== 'new' &&
+        conn.peerConnection.iceConnectionState !== 'checking' &&
+        conn.peerConnection.iceConnectionState !== 'failed' ? 'channel' : 'direct',
+    // What the WebRTC connection got to, for the error message. Never throws.
+    details: async () => {
+      const pc = conn && conn.peerConnection;
+      if (!pc) return 'no WebRTC connection was created' + (conn ? ' (data channel only)' : '');
+      const routes = desc => {
+        const n = {};
+        ((desc && desc.sdp || '').match(/a=candidate:[^\r\n]+/g) || [])
+          .forEach(c => { const t = (c.match(/ typ (\w+)/) || [])[1] || '?'; n[t] = (n[t] || 0) + 1; });
+        return Object.keys(n).map(k => n[k] + ' ' + k).join(', ') || 'none';
+      };
+      let out = 'ICE ' + pc.iceConnectionState + ', connection ' + pc.connectionState +
+        ', signaling ' + pc.signalingState + ', gathering ' + pc.iceGatheringState +
+        ' · this browser offered: ' + routes(pc.localDescription) +
+        ' · the other browser offered: ' + routes(pc.remoteDescription);
+      try {
+        const pairs = [];
+        (await pc.getStats()).forEach(r => { if (r.type === 'candidate-pair') pairs.push(r.state); });
+        out += ' · pairs tried: ' + (pairs.join(', ') || 'none');
+      } catch (e) { out += ' · stats: ' + e.name; }
+      return out;
+    }
+  };
+}
+
+function netCleanNick(s) {
+  return String(s || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 12);
+}
+function netNewCode() {
+  let c = '';
+  for (let i = 0; i < 4; i++) c += NET_CODE_CHARS[Math.floor(Math.random() * NET_CODE_CHARS.length)];
+  return c;
+}
+function netTransportKind() {
+  return new URLSearchParams(location.search).get('net') === 'tabs' ? 'tabs' : 'peer';
+}
+
+// Create (role 'host') or join (role 'guest') a room. kind: 'peer' | 'tabs'.
+function netStart(role, room, kind, tries) {
+  netLeave();
+  net.role = role;
+  net.room = room;
+  net.nick = netCleanNick(onlineNickEl.value) || (role === 'host' ? 'Blue' : 'Red');
+  try { localStorage.setItem('swordDuelNick', net.nick); } catch (e) {}
+  net.lastHeard = netNow();
+  ensureAudio();
+  const make = (kind || netTransportKind()) === 'tabs' ? netTabsTransport : netPeerTransport;
+  const startedAt = netNow();
+  net.transport = make(room, role, {
+    ready: () => netStatus('Room code: <b>' + room + '</b> — send it to your friend. Waiting for them to join…' +
+      (make === netTabsTransport ? '<br><small>Test mode (?net=tabs): only tabs of this same browser can join.</small>' : '')),
+    open: () => {
+      if (role !== 'guest') return;
+      const hello = () => { if (net.role === 'guest' && !net.connected) netSend({ t: 'hello', nick: net.nick }); };
+      hello();
+      clearInterval(net.helloTimer);
+      net.helloTimer = setInterval(hello, 1000);
+    },
+    message: netOnMessage,
+    lost: () => netLeave('Connection lost.'),
+    error: (type, msg) => {
+      if (type === 'unavailable-id' && role === 'host' && (tries || 0) < 3) {
+        netStart('host', netNewCode(), kind, (tries || 0) + 1);       // code taken: pick another
+      } else {
+        netLeave(netErrorText(type, msg, room));
+      }
+    }
+  });
+  netStatus(role === 'host' ? 'Creating room…' : 'Joining room <b>' + room + '</b>…');
+  if (role === 'guest') {
+    clearTimeout(net.connectTimer);
+    net.connectTimer = setTimeout(() => {
+      if (net.role === 'guest' && !net.connected && netNow() - startedAt >= NET_CONNECT_TIMEOUT - 0.5) {
+        const t = net.transport;
+        const stage = t && t.stage ? t.stage() : 'direct';
+        const text = stage === 'tabs' ? 'No tab of this browser has room ' + room + '. Test mode ' +
+            '(<b>?net=tabs</b> in the address) only connects tabs of the same browser. Remove ' +
+            '?net=tabs from the address to play between two browsers or computers.'
+          : stage === 'server' ? "Can't reach the online server. Check your internet connection."
+          : stage === 'direct' ? 'Found room ' + room + ", but the two browsers couldn't connect " +
+            'directly. A VPN, a browser extension or privacy setting that limits WebRTC, or a ' +
+            'strict network (mobile hotspot, school/office Wi-Fi) can block this.'
+          : "Couldn't connect to room " + room + '. Ask your friend to create a new room and try again.';
+        const finish = d => netLeave(text + (d ? '<br><small>Details: ' + d + '</small>' : ''));
+        if (t && t.details) t.details().then(finish, () => finish('')); else finish('');
+      }
+    }, NET_CONNECT_TIMEOUT * 1000);
+  }
+  refreshModeButtons();
+}
+function netErrorText(type, msg, room) {
+  if (type === 'peer-unavailable') return 'No room with code ' + room + '. Check the code and try again.';
+  if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+    return "Can't reach the online server. Check your internet connection.";
+  }
+  if (type === 'browser-incompatible') return "This browser can't play online. Try Chrome, Edge or Firefox.";
+  return msg || 'Something went wrong going online.';
+}
+
+// Browsers pause animation frames in hidden tabs and covered windows. Online that
+// would freeze the match for BOTH players (the host runs the game, both send pings),
+// so while connected a tiny worker timer, which browsers barely throttle, drives
+// frame() whenever the page is hidden.
+function netStartTicker() {
+  if (net.ticker) return;
+  try {
+    const src = 'setInterval(() => postMessage(0), 16);';
+    net.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    net.ticker.onmessage = () => { if (document.hidden && net.connected) frame(performance.now()); };
+  } catch (e) { net.ticker = null; }   // no workers: the match pauses while hidden, as before
+}
+function netStopTicker() {
+  if (net.ticker) { net.ticker.terminate(); net.ticker = null; }
+}
+
+function netConnected() {
+  net.connected = true;
+  netStartTicker();
+  net.lastHeard = netNow();
+  net.pingAt = 0;
+  clearTimeout(net.connectTimer);
+  clearInterval(net.helloTimer);
+  gameMode = '2p';                       // Red is human: no AI, no difficulty
+  backToMenu();
+  refreshModeButtons();
+  setOnlineOpen(false);
+  netStatus('Connected with <b>' + net.peerNick + '</b>.');
+}
+
+// Leave the room (also used for errors and lost connections). reason: shown to the player.
+function netLeave(reason) {
+  if (!net.role) return;
+  const wasConnected = net.connected;
+  if (net.transport) {
+    try { netSend({ t: 'bye' }); } catch (e) {}
+    try { net.transport.close(); } catch (e) {}
+  }
+  clearTimeout(net.connectTimer);
+  clearInterval(net.helloTimer);
+  netStopTicker();
+  Object.assign(net, { role: null, transport: null, connected: false, room: '', peerNick: '',
+                       events: [], snaps: [], depth: 0, sendAcc: 0, pingMs: null,
+                       held: { l: false, r: false } });
+  p2Keys.left = false; p2Keys.right = false;
+  if (wasConnected) {
+    gameMode = 'ai';
+    backToMenu();
+  }
+  refreshModeButtons();
+  if (reason) {
+    netStatus(reason);
+    setOnlineOpen(true);
+  } else {
+    netStatus('');
+  }
+}
+
+// Names shown in the menu and on the HP bars while online.
+function netSideName(side) {
+  const mine = (side === 'blue') === (net.role === 'host');
+  return mine ? net.nick + ' (YOU)' : net.peerNick;
+}
+const netOnline = () => !!net.role && net.connected;
+
+// Kept for the later high-score board (idea-2): one record per finished match.
+function netMatchFinished(winner) {
+  if (!netOnline()) return;
+  const hostNick = net.role === 'host' ? net.nick : net.peerNick;
+  const guestNick = net.role === 'host' ? net.peerNick : net.nick;
+  net.lastResult = {
+    blue: { nick: hostNick, character: player.weapon },
+    red: { nick: guestNick, character: ai.weapon },
+    winner: winner === player ? 'blue' : 'red',
+    durationSec: Math.round(netNow() - net.matchStartedAt)
+  };
+}
+
+// Small connection badge, drawn on top of everything while online.
+function netDrawOverlay() {
+  if (!netOnline()) return;
+  if (net.role === 'guest' && gameState === 'map_select') {
+    const msg = net.peerNick + ' is choosing the map…';
+    ctx.save();
+    ctx.font = getFont(16);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    ctx.strokeText(msg, W / 2, H - 22);
+    ctx.fillStyle = '#ff7675';
+    ctx.fillText(msg, W / 2, H - 22);
+    ctx.restore();
+  }
+  const txt = '🌐 ' + net.room + (net.pingMs != null ? ' · ' + net.pingMs + ' ms' : '');
+  ctx.save();
+  ctx.font = 'bold 12px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(5, 10, 22, 0.6)';
+  ctx.fillRect(8, H - 26, ctx.measureText(txt).width + 14, 20);
+  ctx.fillStyle = net.pingMs == null || net.pingMs < 120 ? '#a9dfbf' : '#f5b041';
+  ctx.fillText(txt, 15, H - 12);
+  ctx.restore();
+}
+
+/* ---- the "Play Online" window ---- */
+const onlineModal = document.getElementById('onlineModal');
+const onlineNickEl = document.getElementById('onlineNick');
+const joinCodeEl = document.getElementById('joinCode');
+const onlineStatusEl = document.getElementById('onlineStatus');
+const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+try { onlineNickEl.value = localStorage.getItem('swordDuelNick') || ''; } catch (e) {}
+
+function setOnlineOpen(open) {
+  onlineModal.classList.toggle('open', open);
+  leaveRoomBtn.style.display = net.role ? '' : 'none';
+  if (open && !net.role) setTimeout(() => (onlineNickEl.value ? joinCodeEl : onlineNickEl).focus(), 0);
+}
+function netStatus(html) {
+  onlineStatusEl.innerHTML = html;
+  leaveRoomBtn.style.display = net.role ? '' : 'none';
+}
+document.getElementById('createRoomBtn').addEventListener('click', () => netStart('host', netNewCode()));
+function joinFromInput() {
+  const code = joinCodeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  joinCodeEl.value = code;
+  if (code.length !== 4) { netStatus('Type the 4-letter room code your friend sees.'); return; }
+  netStart('guest', code);
+}
+document.getElementById('joinRoomBtn').addEventListener('click', joinFromInput);
+joinCodeEl.addEventListener('keydown', e => { if (e.key === 'Enter') joinFromInput(); });
+leaveRoomBtn.addEventListener('click', () => netLeave());
+document.getElementById('closeOnlineBtn').addEventListener('click', () => {
+  if (net.role && !net.connected) netLeave();          // closing while waiting cancels the room
+  setOnlineOpen(false);
+});
+onlineModal.addEventListener('click', e => { if (e.target === onlineModal) setOnlineOpen(false); });
+window.addEventListener('beforeunload', () => { if (net.role) netSend({ t: 'bye' }); });
 
 resetMatch(false);
 requestAnimationFrame(loop);

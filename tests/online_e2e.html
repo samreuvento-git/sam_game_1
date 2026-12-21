@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<!-- End-to-end test of online play. Run it with:  python3 tests/online.py
+     Loads the game twice (host + guest) in iframes on one local web server,
+     connects them with the two-tabs transport (?net=tabs, no internet), and
+     plays a short match by sending real key presses to each copy. -->
+<html>
+<head><meta charset="utf-8"><title>online e2e</title></head>
+<body>
+<pre id="results">NOT-SET</pre>
+<iframe id="hostFrame" width="960" height="540"></iframe>
+<iframe id="guestFrame" width="960" height="540"></iframe>
+<script>
+const out = [];
+let pass = 0, fail = 0;
+function ok(name, cond, detail) {
+  if (cond) pass++; else fail++;
+  out.push((cond ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? '  [' + detail + ']' : ''));
+}
+let pump = 0, hostDriven = true;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms) {
+  for (let t = 0; t < ms; t += 50) { try { if (fn()) return true; } catch (e) {} await sleep(50); }
+  return false;
+}
+function load(frame, src) {
+  return new Promise(res => { frame.onload = () => res(frame.contentWindow); frame.src = src; });
+}
+function key(win, code, type) {
+  win.dispatchEvent(new win.KeyboardEvent(type || 'keydown', { code, bubbles: true, cancelable: true }));
+}
+
+async function run() {
+  const room = 'T' + Math.floor(Math.random() * 900 + 100);   // fresh room every run
+  // ?transport=peer uses the real PeerJS/WebRTC path (needs internet).
+  const kind = new URLSearchParams(location.search).get('transport') === 'peer' ? 'peer' : 'tabs';
+  const [H, G] = await Promise.all([
+    load(document.getElementById('hostFrame'), '../sword_fighting.html?net=tabs'),
+    load(document.getElementById('guestFrame'), '../sword_fighting.html?net=tabs')
+  ]);
+  const h = js => H.eval(js), g = js => G.eval(js);
+  // Headless Chrome hardly ever paints, so animation frames barely run. Drive
+  // each copy's real frame() 30x a second instead (it measures elapsed
+  // time itself, so an occasional real frame does not speed the game up).
+  pump = setInterval(() => { if (hostDriven) H.frame(H.performance.now()); G.frame(G.performance.now()); }, 33);
+
+  // ---- lobby ----
+  h("onlineNickEl.value = 'Hosty'; netStart('host', '" + room + "', '" + kind + "')");
+  g("onlineNickEl.value = 'Guesty'; netStart('guest', '" + room + "', '" + kind + "')");
+  ok('host and guest connect (' + kind + ')',
+     await until(() => h('net.connected') && g('net.connected'), kind === 'peer' ? 20000 : 5000),
+     h('onlineStatusEl.textContent') + ' / ' + g('onlineStatusEl.textContent'));
+  ok('each side knows the other name', h('net.peerNick') === 'Guesty' && g('net.peerNick') === 'Hosty',
+     h('net.peerNick') + '/' + g('net.peerNick'));
+  ok('both are in 2-human mode (no AI)', h('gameMode') === '2p' && g('gameMode') === '2p');
+  ok('host shows the room in the menu', h("netSideName('red')") === 'Guesty' && h("netSideName('blue')") === 'Hosty (YOU)');
+
+  g("netAct('pick', 'axe')");
+  ok('guest picks Red fighter on the host', await until(() => h('ai.weapon') === 'axe', 2000), h('ai.weapon'));
+  ok('the pick comes back to the guest', await until(() => g('ai.weapon') === 'axe', 2000), g('ai.weapon'));
+  g("netAct('pick', 'nonsense')");
+  await sleep(200);
+  ok('an unknown weapon is ignored', h('ai.weapon') === 'axe');
+
+  key(G, 'Enter');
+  await sleep(300);
+  ok('the guest cannot start the match', h('gameState') === 'setup', h('gameState'));
+
+  // ---- map screen: the host picks, the guest watches ----
+  h('openMapSelect()');
+  ok('guest sees the map screen', await until(() => g('gameState') === 'map_select', 2000), g('gameState'));
+  key(H, 'ArrowRight');
+  const hostMap = h('currentMap');
+  ok('host changes the map', hostMap !== 'colosseum', hostMap);
+  ok('guest sees the same map', await until(() => g('currentMap') === hostMap, 2000), g('currentMap'));
+  key(G, 'Escape');
+  await sleep(300);
+  ok('the guest cannot leave the map screen', h('gameState') === 'map_select', h('gameState'));
+
+  // ---- intro and fight ----
+  h('startMatchIntro()');
+  ok('guest sees the battle-cry intro', await until(() => g('gameState') === 'intro', 2000), g('gameState'));
+  ok('the match starts on both sides',
+     await until(() => h('gameState') === 'fighting' && g('gameState') === 'fighting', 6000),
+     h('gameState') + '/' + g('gameState'));
+
+  const x0 = h('ai.x');
+  key(G, 'KeyA');
+  await sleep(600);
+  key(G, 'KeyA', 'keyup');
+  const x1 = h('ai.x');
+  ok('guest holding A moves Red on the host', x1 < x0 - 40, Math.round(x0) + ' -> ' + Math.round(x1));
+  await sleep(300);
+  ok('guest draws Red where the host has it', Math.abs(g('ai.x') - h('ai.x')) < 30,
+     Math.round(g('ai.x')) + ' vs ' + Math.round(h('ai.x')));
+  ok('releasing A stops Red', Math.abs(h('ai.x') - x1) < 30, Math.round(x1) + ' -> ' + Math.round(h('ai.x')));
+
+  // Put them in range, then the guest strikes.
+  h('player.x = 400; ai.x = 480; player.blockTime = 0; player.blockCooldown = 99');
+  await sleep(100);
+  const blueHp = h('player.hp');
+  key(G, 'KeyJ');
+  ok('guest attack lands on the host', await until(() => h('player.hp') < blueHp, 2000),
+     blueHp + ' -> ' + h('player.hp'));
+  ok('guest sees Blue lose HP', await until(() => g('player.hp') < blueHp, 2000), g('player.hp'));
+  ok('guest gets the hit effects', g('particles.length + texts.length') > 0,
+     g('particles.length') + ' particles, ' + g('texts.length') + ' texts');
+
+  // The host uses the normal 1P keys.
+  await sleep(1600);
+  h('ai.blockTime = 0; ai.blockCooldown = 99; ai.stunTime = 0; player.stunTime = 0; player.attackCooldown = 0');
+  const redHp = h('ai.hp');
+  key(H, 'KeyJ');
+  ok('host J attacks Red', await until(() => h('ai.hp') < redHp, 2000), redHp + ' -> ' + h('ai.hp'));
+
+  // ---- host page hidden (other window on top, or another tab) ----
+  // The browser stops animation frames there; the game must keep running anyway.
+  await sleep(1600);
+  H.Object.defineProperty(H.document, 'hidden', { configurable: true, get: () => true });
+  hostDriven = false;
+  h('player.x = 400; ai.x = 480; player.blockTime = 0; player.blockCooldown = 99; ai.attackCooldown = 0; ai.stunTime = 0');
+  const hpHidden = h('player.hp');
+  key(G, 'KeyJ');
+  ok('guest sees its own swing while the host page is hidden',
+     await until(() => g('ai.attacking'), 2000), g('ai.attacking'));
+  ok('the hit lands while the host page is hidden',
+     // generous wait: the worker timer runs on real time, the test page on Chrome's fast virtual clock
+     await until(() => h('player.hp') < hpHidden && g('player.hp') < hpHidden, 8000),
+     hpHidden + ' -> ' + h('player.hp') + ' / guest sees ' + g('player.hp'));
+  delete H.document.hidden;
+  hostDriven = true;
+
+  // ---- KO ----
+  await sleep(1600);
+  h('ai.hp = 1; ai.blockTime = 0; ai.stunTime = 0; player.stunTime = 0; player.attackCooldown = 0; ai.x = player.x + 80');
+  await sleep(50);
+  key(H, 'KeyJ');
+  ok('the KO ends the match on both sides',
+     await until(() => h('gameState') === 'over' && g('gameState') === 'over', 3000),
+     h('gameState') + '/' + g('gameState'));
+  ok('host is told they won', /YOU WIN/.test(h('winnerTitle.textContent')), h('winnerTitle.textContent'));
+  ok('guest is told who won', /HOSTY WINS/.test(g('winnerTitle.textContent')), g('winnerTitle.textContent'));
+  ok('guest sees the winner banner', g('winnerEl.style.display') === 'flex');
+  const res = h('JSON.stringify(net.lastResult)');
+  ok('match result is recorded for the score board',
+     /"winner":"blue"/.test(res) && /"nick":"Guesty","character":"axe"/.test(res), res);
+  ok('both sides record the same winner', g('net.lastResult && net.lastResult.winner') === 'blue');
+
+  G.document.getElementById('playAgainBtn').click();
+  ok('guest "Back to Menu" takes both back to the menu',
+     await until(() => h('gameState') === 'setup' && g('gameState') === 'setup', 2000),
+     h('gameState') + '/' + g('gameState'));
+
+  // ---- leaving ----
+  g('netLeave()');
+  ok('host notices the guest left', await until(() => h('net.role') === null, 2000), h('net.role'));
+  ok('host is back in solo mode with a message',
+     h('gameMode') === 'ai' && /left the room/.test(h('onlineStatusEl.textContent')),
+     h('gameMode') + ' / ' + h('onlineStatusEl.textContent'));
+}
+
+run().catch(e => ok('TEST THREW: ' + e.message, false, String(e.stack).split('\n')[1]))
+  .then(() => {
+    clearInterval(pump);
+    out.push('TOTAL ' + pass + ' pass, ' + fail + ' fail');
+    document.getElementById('results').textContent = out.join('\n');
+  });
+</script>
+</body>
+</html>

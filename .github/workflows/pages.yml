@@ -1,0 +1,46 @@
+# Publishes the game on GitHub Pages with fresh relay (TURN) passwords in turn.json.
+#
+# Runs on every push to main, and every 2 days on its own, because the passwords
+# expire after 7 days. The Turnix API token is a repository secret named
+# TURNIX_API_TOKEN (Settings → Secrets and variables → Actions); it never appears
+# in the site or the repo.
+#
+# Needs, once: Settings → Pages → Source: "GitHub Actions".
+name: Publish game
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 */2 * *'   # 03:17 UTC every 2nd day
+  workflow_dispatch:          # "Run workflow" button, to refresh by hand
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # If Turnix fails, this step fails and the site stays as it was (its
+      # passwords are still valid for days); GitHub emails the repo owner.
+      - name: Get fresh relay passwords
+        env:
+          TURNIX_API_TOKEN: ${{ secrets.TURNIX_API_TOKEN }}
+        run: tools/refresh-turn.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4

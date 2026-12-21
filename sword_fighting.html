@@ -634,7 +634,7 @@ const net = {
   role: null, transport: null, connected: false, room: '', nick: '', peerNick: '',
   events: [], snaps: [], depth: 0, sendAcc: 0, pingAt: 0, pingMs: null, lastHeard: 0,
   held: { l: false, r: false }, connectTimer: 0, helloTimer: 0, ticker: null,
-  matchStartedAt: 0, lastResult: null
+  matchStartedAt: 0, lastResult: null, failing: false
 };
 const fighting = () => gameState === 'fighting';
 
@@ -6251,14 +6251,20 @@ const NET_SNAPSHOT_EVERY = 1 / 30;   // seconds between host snapshots
 const NET_RENDER_DELAY = 0.05;       // guest draws 50 ms in the past to blend snapshots
 const NET_PING_EVERY = 1;            // seconds
 const NET_TIMEOUT = 6;               // seconds of silence = connection lost
-const NET_CONNECT_TIMEOUT = 15;      // seconds for a guest to reach the host
+const NET_CONNECT_TIMEOUT = 25;      // seconds for a guest to reach the host
 // How the two browsers find a path to each other. STUN works for most home networks.
 // Strict networks (mobile hotspots, school/office Wi-Fi, some routers) also need a
-// TURN relay: add { urls, username, credential } here. PeerJS's own built-in relays
-// (eu-0/us-0.turn.peerjs.com) no longer exist, so they are not used.
+// TURN relay. Its temporary passwords live in turn.json next to this page (made by
+// tools/refresh-turn.sh, they expire after a few days); without it, or once
+// it has expired, the game still plays on networks that connect directly.
+// PeerJS's own built-in relays (eu-0/us-0.turn.peerjs.com) no longer exist.
 const NET_ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
 ];
+const NET_TURN_URL = 'turn.json';
+// ?relay=only sends everything through the relay: to test that the relay works.
+const NET_RELAY_ONLY = new URLSearchParams(location.search).get('relay') === 'only';
+const netRelay = { state: 'unknown', expiresAt: '' };   // 'on' | 'off' | 'expired' | 'missing'
 
 // Functions the host records and the guest replays. Only the outermost call is
 // recorded (endMatch's own particles come with it), so nothing plays twice.
@@ -6491,6 +6497,30 @@ function netLoadPeerJS() {
   });
 }
 
+// The relay servers from turn.json, or [] (never rejects, gives up after 4 s).
+function netLoadRelay() {
+  const ctl = window.AbortController ? new AbortController() : null;
+  const timer = setTimeout(() => ctl && ctl.abort(), 4000);
+  return fetch(NET_TURN_URL, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(d => {
+      netRelay.expiresAt = String(d.expiresAt || '');
+      const servers = Array.isArray(d.iceServers) ? d.iceServers.filter(x => x && x.urls) : [];
+      if (!servers.length) { netRelay.state = 'missing'; return []; }
+      if (d.expiresAt && Date.parse(d.expiresAt) < Date.now()) { netRelay.state = 'expired'; return []; }
+      netRelay.state = 'on';
+      return servers;
+    })
+    .catch(() => { netRelay.state = 'missing'; return []; })
+    .finally(() => clearTimeout(timer));
+}
+function netRelayText() {
+  const until = netRelay.expiresAt ? netRelay.expiresAt.slice(0, 10) : '';
+  return netRelay.state === 'on' ? 'relay on' + (until ? ' until ' + until : '') + (NET_RELAY_ONLY ? ' (relay only)' : '')
+    : netRelay.state === 'expired' ? 'relay passwords expired on ' + until
+    : 'no relay';
+}
+
 // The real one: WebRTC through PeerJS. The room code is the host's peer id.
 function netPeerTransport(room, role, h) {
   let peer = null, conn = null, closed = false;
@@ -6498,12 +6528,19 @@ function netPeerTransport(room, role, h) {
     conn = c;
     c.on('open', () => h.open());
     c.on('data', d => h.message(String(d)));
-    c.on('close', () => { if (!closed) h.lost(); });
-    c.on('error', () => { if (!closed) h.lost(); });
+    const gone = () => {
+      if (closed || conn !== c) return;
+      if (role === 'host' && !net.connected) { conn = null; h.retry(); }   // keep the room open
+      else h.lost();
+    };
+    c.on('close', gone);
+    c.on('error', gone);
   };
-  netLoadPeerJS().then(() => {
+  Promise.all([netLoadPeerJS(), netLoadRelay()]).then(([, relay]) => {
     if (closed) return;
-    const opts = { config: { iceServers: NET_ICE_SERVERS } };
+    const config = { iceServers: NET_ICE_SERVERS.concat(relay) };
+    if (NET_RELAY_ONLY) config.iceTransportPolicy = 'relay';
+    const opts = { config };
     peer = role === 'host' ? new Peer(NET_ID_PREFIX + room, opts) : new Peer(opts);
     peer.on('error', err => { if (!closed) h.error(err.type || 'error', err.message); });
     if (role === 'host') {
@@ -6529,14 +6566,14 @@ function netPeerTransport(room, role, h) {
     // What the WebRTC connection got to, for the error message. Never throws.
     details: async () => {
       const pc = conn && conn.peerConnection;
-      if (!pc) return 'no WebRTC connection was created' + (conn ? ' (data channel only)' : '');
+      if (!pc) return netRelayText() + ' · no WebRTC connection was created' + (conn ? ' (data channel only)' : '');
       const routes = desc => {
         const n = {};
         ((desc && desc.sdp || '').match(/a=candidate:[^\r\n]+/g) || [])
           .forEach(c => { const t = (c.match(/ typ (\w+)/) || [])[1] || '?'; n[t] = (n[t] || 0) + 1; });
         return Object.keys(n).map(k => n[k] + ' ' + k).join(', ') || 'none';
       };
-      let out = 'ICE ' + pc.iceConnectionState + ', connection ' + pc.connectionState +
+      let out = netRelayText() + ' · ICE ' + pc.iceConnectionState + ', connection ' + pc.connectionState +
         ', signaling ' + pc.signalingState + ', gathering ' + pc.iceGatheringState +
         ' · this browser offered: ' + routes(pc.localDescription) +
         ' · the other browser offered: ' + routes(pc.remoteDescription);
@@ -6584,7 +6621,13 @@ function netStart(role, room, kind, tries) {
       net.helloTimer = setInterval(hello, 1000);
     },
     message: netOnMessage,
-    lost: () => netLeave('Connection lost.'),
+    lost: () => {
+      if (role === 'guest' && !net.connected) netGuestFailed(room);
+      else netLeave('Connection lost.');
+    },
+    retry: () => netStatus('Room code: <b>' + room + '</b> — a friend tried to join but the connection ' +
+      "failed. Still waiting… If it keeps failing, your networks can't reach each other." +
+      (netRelay.state === 'on' ? '' : '<br><small>' + netRelayText() + '</small>')),
     error: (type, msg) => {
       if (type === 'unavailable-id' && role === 'host' && (tries || 0) < 3) {
         netStart('host', netNewCode(), kind, (tries || 0) + 1);       // code taken: pick another
@@ -6598,22 +6641,33 @@ function netStart(role, room, kind, tries) {
     clearTimeout(net.connectTimer);
     net.connectTimer = setTimeout(() => {
       if (net.role === 'guest' && !net.connected && netNow() - startedAt >= NET_CONNECT_TIMEOUT - 0.5) {
-        const t = net.transport;
-        const stage = t && t.stage ? t.stage() : 'direct';
-        const text = stage === 'tabs' ? 'No tab of this browser has room ' + room + '. Test mode ' +
-            '(<b>?net=tabs</b> in the address) only connects tabs of the same browser. Remove ' +
-            '?net=tabs from the address to play between two browsers or computers.'
-          : stage === 'server' ? "Can't reach the online server. Check your internet connection."
-          : stage === 'direct' ? 'Found room ' + room + ", but the two browsers couldn't connect " +
-            'directly. A VPN, a browser extension or privacy setting that limits WebRTC, or a ' +
-            'strict network (mobile hotspot, school/office Wi-Fi) can block this.'
-          : "Couldn't connect to room " + room + '. Ask your friend to create a new room and try again.';
-        const finish = d => netLeave(text + (d ? '<br><small>Details: ' + d + '</small>' : ''));
-        if (t && t.details) t.details().then(finish, () => finish('')); else finish('');
+        netGuestFailed(room);
       }
     }, NET_CONNECT_TIMEOUT * 1000);
   }
   refreshModeButtons();
+}
+// The guest couldn't connect: say where it got stuck, with the WebRTC details.
+function netGuestFailed(room) {
+  const t = net.transport;
+  if (!t || net.failing) return;
+  net.failing = true;
+  clearTimeout(net.connectTimer);
+  const stage = t.stage ? t.stage() : 'direct';
+  const text = stage === 'tabs' ? 'No tab of this browser has room ' + room + '. Test mode ' +
+      '(<b>?net=tabs</b> in the address) only connects tabs of the same browser. Remove ' +
+      '?net=tabs from the address to play between two browsers or computers.'
+    : stage === 'server' ? "Can't reach the online server. Check your internet connection."
+    : stage === 'direct' ? 'Found room ' + room + ", but the two browsers couldn't connect " +
+      (netRelay.state === 'on' ? '(not even through the relay). ' : 'directly. ') +
+      'A VPN, a browser extension or privacy setting that limits WebRTC, or a ' +
+      'strict network (mobile hotspot, school/office Wi-Fi) can block this.'
+    : "Couldn't connect to room " + room + '. Ask your friend to create a new room and try again.';
+  const finish = d => {
+    net.failing = false;
+    if (net.transport === t) netLeave(text + (d ? '<br><small>Details: ' + d + '</small>' : ''));
+  };
+  if (t.details) t.details().then(finish, () => finish('')); else finish('');
 }
 function netErrorText(type, msg, room) {
   if (type === 'peer-unavailable') return 'No room with code ' + room + '. Check the code and try again.';

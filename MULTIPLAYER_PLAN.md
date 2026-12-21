@@ -38,8 +38,36 @@ Found and fixed while testing:
   players. A worker timer now keeps `frame()` running while hidden.
 - `?net=tabs` (test mode) only connects tabs of one browser; the room window says so.
 
-Still open: step 6 (GitHub Pages, Sam's switch), guest movement prediction (lag), a TURN
-relay if some networks can't connect, and a test between two real homes.
+## Relay (TURN) for strict networks (2026-12-22)
+
+On GitHub Pages, Sam on a mobile hotspot could not connect to Cuong at home: the
+carrier's NAT blocks direct WebRTC, so a TURN relay is needed. Cloudflare and Metered
+ask for a payment card, so the relay is **Turnix** (turnix.io, free plan, no card).
+
+- The Turnix API token is a secret and never goes in the repo or the page. It is a
+  GitHub repository secret, `TURNIX_API_TOKEN`.
+- Turnix hands out **temporary relay passwords** (7 days). Each request gives a new
+  set, so they are simply renewed: the workflow `.github/workflows/pages.yml` publishes
+  the site on every push to main and every 2 days, each time with fresh passwords in
+  `turn.json` (made by `tools/refresh-turn.sh`, not kept in git). That file is public
+  on purpose: browsers always receive relay passwords; these only relay, until expiry.
+- If Turnix is down the workflow fails, the site stays as it was (its passwords still
+  have days left) and GitHub emails the owner.
+- GitHub pauses scheduled workflows in a public repo after 60 days without any push
+  (it emails first). Then: Actions → "Publish game" → Enable / "Run workflow".
+- Once expired, the game quietly falls back to direct connections (the error's Details
+  line says "relay passwords expired on …").
+- One-time setup by Sam (owner only): add the secret, and Settings → Pages → Source:
+  "GitHub Actions".
+- The game loads `turn.json` when going online (4 s limit; without it: STUN only).
+- `?relay=only` forces all traffic through the relay, to test that the relay works.
+  Tested 2026-12-22: a full match between two Chromes, relay only (ping ~40 ms via
+  Frankfurt).
+- Also fixed: a join that failed early now says why, with the Details line (it used to
+  say only "Connection lost."), and the host keeps its room open (it used to close it).
+  The guest now waits 25 s instead of 15 s.
+
+Still open: guest movement prediction (lag), and a test between two real homes.
 
 ---
 

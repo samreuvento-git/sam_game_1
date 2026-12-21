@@ -11,3 +11,6 @@ Thumbs.db
 *~
 .vscode/
 .idea/
+
+# Relay passwords: made fresh by tools/refresh-turn.sh (on GitHub, by the Pages workflow)
+turn.json

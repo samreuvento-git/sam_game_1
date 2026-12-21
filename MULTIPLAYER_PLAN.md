@@ -121,6 +121,24 @@ Two implementations:
 - Fairer timing for the host (delay their inputs by half the ping).
 - Spectators, best-of-3, public room list.
 
+### Prepare for idea-2: high-score board with player ratings
+Idea-2 (accounts plus an Elo-style rating board) comes after this plan is done. It needs a
+hosted backend (e.g. Supabase or Firebase: login, database, security rules, free tier).
+Three things to build in now, so it slots in later without a rewrite:
+1. **Nickname in the lobby** (step 5). Each online player types a name; later it
+   becomes their account name.
+2. **One "match finished" message** at the end of every online match:
+   `{ blue: {nick, character}, red: {nick, character}, winner, durationSec }`.
+   Later the same message is stored and fed into the rating calculation.
+3. **Connection code stays in one module** (step 4), so the backend could later also
+   do the matchmaking and replace the PeerJS server.
+
+Points to settle when idea-2 starts:
+- **Rating formula:** Elo (simple, ~20 lines) or Glicko-2 (fairer with few games).
+- **Cheating:** a page can be edited to report fake wins. Count a result only when both
+  players' games report the same one.
+- **Children's data (GDPR):** prefer nicknames without email, or "Sign in with Google".
+
 ---
 
 ## 4. Testing

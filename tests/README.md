@@ -15,6 +15,20 @@ archived build can never quietly become the project's baseline.
 Requires Google Chrome or Chromium on `PATH`. No other dependencies, no build step.
 Exit code is `0` when green, `1` on any failure **or** any pixel regression.
 
+### Online play
+
+```bash
+python3 tests/online.py           # a scripted online match, no internet needed (~5 s)
+python3 tests/online.py --peer    # the same over the real PeerJS/WebRTC connection
+```
+
+`online.py` serves the project on a local web server and opens
+`online_e2e.html`, which loads the game twice (host + guest) in iframes,
+connects them, and plays a match with real key presses: lobby, fighter picks,
+intro, movement, hits on both sides, KO, winner messages, back to menu, leaving
+(28 checks). Headless Chrome hardly ever paints, so the page drives each copy's
+`frame()` itself instead of relying on `requestAnimationFrame`.
+
 ## Layout
 
 | File | Checks | Covers |

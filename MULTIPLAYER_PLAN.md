@@ -6,6 +6,41 @@ over the internet, with nothing to install: open a link, share a room code, figh
 Branch: `multi-player`. Each step below is one pull request into `main`, and keeps
 `python3 tests/run.py` green.
 
+## Status (2026-12-21)
+
+Steps 3–5 and most of step 7 are built on this branch: Online mode with rooms,
+nicknames, fighter picks, the full match over WebRTC, a ping badge, "connection lost"
+handling and the match-result record. `python3 tests/online.py` plays a scripted online
+match (26 checks, also over real PeerJS with `--peer`); the 91 existing checks still pass.
+
+Changed from the plan while building:
+- **Step 1 was not needed.** Local 2P already feeds Red through `p2Keys`,
+  `p2JumpBuffer`, `tryFighterAttack(ai)` and `tryFighterBlock(ai)`, so the guest's
+  messages drive exactly those. An online match *is* 2P mode with Red's keyboard far away.
+- **Step 2 was not needed.** The guest blends snapshots by arrival time, so the host can
+  keep its variable frame time. One frame's work moved into `frame()` (tests call it)
+  and a negative frame time is now treated as zero.
+- **Events are recorded by wrapping functions**: the `NET_REPLAYED` list (sounds,
+  particles, text, intro / KO / menu flow). Only the outermost call is sent.
+
+Tested by hand (2026-12-21): two laptops on the same home Wi-Fi, and one laptop on home
+Wi-Fi with the other on a mobile hotspot, in both directions (either side creating the
+room). All connected directly, without a relay. Delay is noticeable, more so over the
+hotspot; speed work is deferred until the kids play from different homes.
+
+Found and fixed while testing:
+- PeerJS's built-in TURN relays (eu-0/us-0.turn.peerjs.com) and the free Open Relay no
+  longer exist, so the game uses STUN only (`NET_ICE_SERVERS`). If a pair of networks
+  can't connect, the error's Details line shows the routes each side offered; the fix
+  then is a TURN relay (Cloudflare preferred: free tier, short-lived credentials).
+- A room refused every join after one failed attempt. Fixed.
+- A hidden host page (another window on top, another tab) froze the match for both
+  players. A worker timer now keeps `frame()` running while hidden.
+- `?net=tabs` (test mode) only connects tabs of one browser; the room window says so.
+
+Still open: step 6 (GitHub Pages, Sam's switch), guest movement prediction (lag), a TURN
+relay if some networks can't connect, and a test between two real homes.
+
 ---
 
 ## 1. Key decisions

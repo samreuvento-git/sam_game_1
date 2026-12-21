@@ -749,6 +749,75 @@ function ensureAudio() {
   }
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
 }
+
+// Procedural medieval/heroic menu soundtrack (D Dorian / D minor, ~107 BPM).
+const MENU_ARP_NOTES = [
+  146.83, 220.00, 293.66, 349.23, // Dm: D3 A3 D4 F4
+  130.81, 196.00, 261.63, 329.63, // C:  C3 G3 C4 E4
+  116.54, 174.61, 233.08, 293.66, // Bb: Bb2 F3 Bb3 D4
+  110.00, 164.81, 220.00, 277.18  // A:  A2 E3 A3 C#4
+];
+const MENU_BASS_NOTES = [73.42, 65.41, 58.27, 55.00]; // D2, C2, Bb1, A1
+const MENU_HORN_MELODY = [
+  440.00, 0, 392.00, 349.23, // A4 . G4 F4
+  329.63, 0, 293.66, 329.63, // E4 . D4 E4
+  349.23, 0, 392.00, 440.00, // F4 . G4 A4
+  329.63, 0, 277.18, 0       // E4 . C#4 .
+];
+let menuMusicTimer = 0, menuMusicStep = 0;
+
+function playMenuNote(freq, type, dur, vol, cutoff) {
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(vol, t + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  if (cutoff) {
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(cutoff, t);
+    osc.connect(lp); lp.connect(gain);
+  } else {
+    osc.connect(gain);
+  }
+  gain.connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + dur + 0.02);
+}
+
+function updateMenuMusic(dt) {
+  if (!soundOn || !audioCtx || audioCtx.state !== 'running' || (gameState !== 'setup' && gameState !== 'map_select')) {
+    menuMusicTimer = 0;
+    return;
+  }
+  menuMusicTimer -= dt;
+  if (menuMusicTimer > 0) return;
+  menuMusicTimer = 0.28;
+  try {
+    const step = menuMusicStep % 16;
+    menuMusicStep++;
+    // Plucked lute/harp arpeggio.
+    playMenuNote(MENU_ARP_NOTES[step], 'triangle', 0.34, 0.036, 0);
+    // Warm bass drone & soft war-drum pulse on each chord change.
+    if (step % 4 === 0) {
+      playMenuNote(MENU_BASS_NOTES[step >> 2], 'triangle', 1.05, 0.055, 340);
+      const t = audioCtx.currentTime;
+      const drum = audioCtx.createOscillator(), dg = audioCtx.createGain();
+      drum.type = 'sine';
+      drum.frequency.setValueAtTime(92, t);
+      drum.frequency.exponentialRampToValueAtTime(40, t + 0.16);
+      dg.gain.setValueAtTime(0.065, t);
+      dg.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      drum.connect(dg); dg.connect(audioCtx.destination);
+      drum.start(t); drum.stop(t + 0.20);
+    }
+    // Noble brass/horn melody on selected beats.
+    const horn = MENU_HORN_MELODY[step];
+    if (horn) playMenuNote(horn, 'sawtooth', 0.48, 0.022, 950);
+  } catch (e) {}
+}
 // whoosh of a swing
 function playSlash() {
   if (!soundOn || !audioCtx) return;
@@ -1917,8 +1986,9 @@ function update(dt) {
   time += dt;
   if (shake > 0) shake = Math.max(0, shake - dt * 30);
 
-  // Outside a match only the KO finisher, intro battle cries, idle animation and effects move.
+  // Outside a match only the KO finisher, intro battle cries, idle animation, menu music and effects move.
   if (!fighting()) {
+    updateMenuMusic(dt);
     if (gameState === 'intro') updateIntro(dt);
     if (finisher) updateFinisher(dt);
     updateEffects(dt); refreshHUD(); return;
@@ -2271,11 +2341,11 @@ const POSES = {
     { p: 1,    hx: 24,  hy: -104, a: -0.65 }
   ],
   axe: [
-    { p: 0,    hx: 24,  hy: -104, a: -0.65 },
-    { p: 0.36, hx: -26, hy: -158, a: -2.65 },
-    { p: 0.62, hx: 48,  hy: -68,  a: 1.05  },
-    { p: 0.80, hx: 42,  hy: -72,  a: 1.18  },
-    { p: 1,    hx: 24,  hy: -104, a: -0.65 }
+    { p: 0,    hx: 18,  hy: -98,  a: -0.78 },
+    { p: 0.36, hx: -8,  hy: -146, a: -2.18 },
+    { p: 0.62, hx: 46,  hy: -70,  a: 0.95  },
+    { p: 0.80, hx: 40,  hy: -74,  a: 1.05  },
+    { p: 1,    hx: 18,  hy: -98,  a: -0.78 }
   ],
   sword: [
     { p: 0,    hx: 24,  hy: -104, a: -0.65 },
@@ -2355,7 +2425,11 @@ function getPose(f) {
   if (fp) return fp;
   if (f.blockTime > 0) return BLOCK_POSE[WEAPONS[f.weapon].blockStance];
   if (!f.attacking) {
-    if (isFalling(f)) return { hx: 34, hy: -90 + Math.sin(time * 10) * 1.5, a: 0.45 };
+    if (isFalling(f)) {
+      return f.weapon === 'axe'
+        ? { hx: 22, hy: -96 + Math.sin(time * 10) * 1.5, a: -0.35 }
+        : { hx: 34, hy: -90 + Math.sin(time * 10) * 1.5, a: 0.45 };
+    }
     if (f.weapon === 'axe') {
       // Natural two-handed guard angle while idle.
       return {
@@ -3664,71 +3738,556 @@ function ensureHudTimerCache() {
   gr.stroke();
 }
 
-// Static background (sky, sun, mountains, floorboards, torch poles) is baked
-// once onto an offscreen canvas so each frame only blits it + draws clouds/flames.
-const TORCH_XS = [90, 870];
-let bgCanvas = null;
-function ensureBackgroundCache() {
-  if (bgCanvas) return;
-  bgCanvas = document.createElement('canvas');
-  bgCanvas.width = W; bgCanvas.height = H;
-  const g = bgCanvas.getContext('2d', { alpha: false });
+// Selectable historical arena maps (Colosseum, Pillaged Village, Naval Battle)
+// with cached static layers + lightweight animated background action.
+const ARENA_MAPS = [
+  { id: 'colosseum', title: 'COLOSSEUM',        desc: 'Roaring spectators & sun-baked arena sand' },
+  { id: 'village',   title: 'PILLAGED VILLAGE', desc: 'Burning homes, ruined fortress wall & smoke-filled sky' },
+  { id: 'boat',      title: 'NAVAL BATTLE',     desc: 'Deck duel amid clashing war galleys' }
+];
+let currentMap = 'colosseum';
+let mapCarouselTarget = 0, mapCarouselVisual = 0;
+const mapStaticCache = {};
 
-  const sky = g.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#16265c'); sky.addColorStop(0.45, '#3b5ea8');
-  sky.addColorStop(0.72, '#ff8c42'); sky.addColorStop(0.8, '#ffd194');
-  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+function ensureMapStatic(mapId) {
+  if (mapStaticCache[mapId]) return mapStaticCache[mapId];
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d', { alpha: false });
 
-  const sun = g.createRadialGradient(480, 220, 10, 480, 220, 95);
-  sun.addColorStop(0, 'rgba(255,240,180,1)'); sun.addColorStop(1, 'rgba(255,180,80,0)');
-  g.fillStyle = sun; g.beginPath(); g.arc(480, 220, 95, 0, Math.PI * 2); g.fill();
+  if (mapId === 'colosseum') {
+    // 1) COLOSSEUM — 3D curved amphitheater tiers, colonnade depth & sun-baked sand
+    const sky = g.createLinearGradient(0, 0, 0, GROUND);
+    sky.addColorStop(0, '#1d63b8'); sky.addColorStop(0.55, '#4ea3e0'); sky.addColorStop(1, '#ffbe76');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    const sun = g.createRadialGradient(480, 110, 14, 480, 110, 185);
+    sun.addColorStop(0, 'rgba(255, 248, 200, 0.96)'); sun.addColorStop(1, 'rgba(255, 190, 95, 0)');
+    g.fillStyle = sun; g.beginPath(); g.arc(480, 110, 185, 0, Math.PI * 2); g.fill();
 
-  g.fillStyle = 'rgba(44,62,80,0.85)';
-  g.beginPath();
-  g.moveTo(0, 460); g.lineTo(120, 350); g.lineTo(260, 420); g.lineTo(400, 330);
-  g.lineTo(560, 425); g.lineTo(700, 355); g.lineTo(840, 420); g.lineTo(960, 365);
-  g.lineTo(960, 460); g.closePath(); g.fill();
+    // 3D curved elliptical amphitheater tiers (higher at sides, sweeping down at center).
+    const drawTier = (ySide, yMid, col) => {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(0, ySide); g.quadraticCurveTo(W / 2, yMid, W, ySide);
+      g.lineTo(W, GROUND); g.lineTo(0, GROUND); g.closePath(); g.fill();
+    };
+    drawTier(148, 210, '#d4a674');
+    drawTier(228, 278, '#b58454');
+    drawTier(308, 344, '#8f6239');
+    drawTier(376, 398, '#694626');
 
-  g.fillStyle = PALETTE.walnut; g.fillRect(0, GROUND, W, H - GROUND);
-  g.fillStyle = '#8d6e63'; g.fillRect(0, GROUND, W, 12);
-  g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2;
-  g.beginPath();
-  for (let x = 0; x <= W; x += 60) { g.moveTo(x, GROUND); g.lineTo(x, H); }
-  g.moveTo(0, 500); g.lineTo(W, 500);
-  g.stroke();
+    // Stepped stone seating risers & radial aisle stairways for real 3D amphitheater depth!
+    g.strokeStyle = 'rgba(42, 24, 10, 0.35)'; g.lineWidth = 2;
+    g.beginPath();
+    for (let s = 0; s < 10; s++) {
+      const yS = 166 + s * 21, yM = 224 + s * 17;
+      g.moveTo(0, yS); g.quadraticCurveTo(W / 2, yM, W, yS);
+    }
+    // Radial aisle stairways converging toward the arena.
+    for (let a = 1; a <= 7; a++) {
+      const ax = (a / 8) * W;
+      g.moveTo(ax, 175); g.lineTo(W / 2 + (ax - W / 2) * 0.88, 392);
+    }
+    g.stroke();
 
-  g.strokeStyle = '#4e342e'; g.lineWidth = 8;
-  g.beginPath();
-  for (let i = 0; i < TORCH_XS.length; i++) {
-    g.moveTo(TORCH_XS[i], GROUND); g.lineTo(TORCH_XS[i], GROUND - 95);
+    // Perspective-foreshortened arches with dark inner vault depth & stone rim.
+    for (let i = 0; i < 15; i++) {
+      const u = (i + 0.5) / 15;
+      const ax = u * W;
+      const dist = Math.abs(u - 0.5) * 2;
+      const aw = 24 - dist * 10;
+      const curveY = (1 - dist * dist);
+      const y1 = 186 + curveY * 44;
+      [y1].forEach(ay => {
+        g.fillStyle = '#26190e';
+        g.beginPath();
+        g.arc(ax, ay, aw * 0.5, Math.PI, 0);
+        g.lineTo(ax + aw * 0.5, ay + 34); g.lineTo(ax - aw * 0.5, ay + 34);
+        g.closePath(); g.fill();
+        g.strokeStyle = 'rgba(255, 224, 178, 0.28)'; g.lineWidth = 1.5; g.stroke();
+      });
+    }
+
+    // Imperial Royal Box (Pulvinar) at center with purple & gold canopy.
+    g.fillStyle = '#6c3483';
+    g.fillRect(428, 344, 104, 48);
+    g.fillStyle = '#8e44ad';
+    g.beginPath(); g.moveTo(418, 344); g.lineTo(480, 322); g.lineTo(542, 344); g.closePath(); g.fill();
+    g.strokeStyle = '#f4d03f'; g.lineWidth = 2.5; g.strokeRect(428, 344, 104, 48);
+
+    // Curved Roman banners along the inner arena balustrade.
+    const banCols = ['#c0392b', '#8e44ad', '#2980b9', '#c0392b', '#d35400'];
+    for (let i = 0; i < 5; i++) {
+      if (i === 2) continue; // keep royal box center clear
+      const bx = 95 + i * 185;
+      const dist = Math.abs(bx / W - 0.5) * 2;
+      const by = 378 + (1 - dist * dist) * 20;
+      g.fillStyle = banCols[i];
+      g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + 34, by); g.lineTo(bx + 34, by + 50); g.lineTo(bx + 17, by + 62); g.lineTo(bx, by + 50); g.closePath(); g.fill();
+      g.strokeStyle = '#f9d423'; g.lineWidth = 2.2; g.stroke();
+    }
+
+    // Curved arena rim wall + cast shadow onto the sand.
+    g.strokeStyle = '#e5be90'; g.lineWidth = 8;
+    g.beginPath(); g.moveTo(0, 376); g.quadraticCurveTo(W / 2, 398, W, 376); g.stroke();
+    const rimShade = g.createLinearGradient(0, GROUND - 24, 0, GROUND + 18);
+    rimShade.addColorStop(0, 'rgba(40, 22, 8, 0.45)'); rimShade.addColorStop(1, 'rgba(40, 22, 8, 0)');
+    g.fillStyle = rimShade; g.fillRect(0, GROUND - 24, W, 42);
+
+    // Sun-baked golden arena sand floor with radial perspective lines.
+    const sand = g.createLinearGradient(0, GROUND, 0, H);
+    sand.addColorStop(0, '#eab868'); sand.addColorStop(1, '#a86e28');
+    g.fillStyle = sand; g.fillRect(0, GROUND, W, H - GROUND);
+    g.strokeStyle = 'rgba(130, 78, 24, 0.25)'; g.lineWidth = 2;
+    g.beginPath();
+    for (let x = -120; x <= W + 120; x += 120) {
+      g.moveTo(W / 2 + (x - W / 2) * 0.72, GROUND);
+      g.lineTo(x, H);
+    }
+    g.stroke();
+  } else if (mapId === 'village') {
+    // 2) PILLAGED VILLAGE — Smoke & fire sky, destroyed castle wall, temple, houses, paths & barrels
+    const sky = g.createLinearGradient(0, 0, 0, GROUND);
+    sky.addColorStop(0, '#22090d'); sky.addColorStop(0.45, '#6e1918'); sky.addColorStop(0.8, '#c9461d'); sky.addColorStop(1, '#f08a24');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    // Fiery horizon glow.
+    const fg = g.createRadialGradient(480, 380, 40, 480, 380, 460);
+    fg.addColorStop(0, 'rgba(255, 195, 77, 0.45)'); fg.addColorStop(1, 'rgba(180, 40, 10, 0)');
+    g.fillStyle = fg; g.fillRect(0, 120, W, GROUND - 120);
+
+    // Destroyed castle wall in the far background with collapsed breaches & rubble!
+    g.fillStyle = '#2d242c';
+    g.fillRect(0, 240, 190, GROUND - 240);
+    g.fillRect(245, 275, 175, GROUND - 275);
+    g.fillRect(520, 255, 195, GROUND - 255);
+    g.fillRect(775, 230, 185, GROUND - 230);
+    // Jagged broken crenellations & shattered tower.
+    g.beginPath();
+    g.moveTo(190, 240); g.lineTo(220, 295); g.lineTo(245, 275); g.lineTo(245, GROUND); g.lineTo(190, GROUND); g.closePath(); g.fill();
+    g.beginPath();
+    g.moveTo(420, 275); g.lineTo(455, 340); g.lineTo(495, 325); g.lineTo(520, 255); g.lineTo(520, GROUND); g.lineTo(420, GROUND); g.closePath(); g.fill();
+    g.beginPath();
+    g.moveTo(715, 255); g.lineTo(745, 310); g.lineTo(775, 230); g.lineTo(775, GROUND); g.lineTo(715, GROUND); g.closePath(); g.fill();
+    // Fallen stone rubble mounds at wall breaches.
+    g.fillStyle = '#1e171e';
+    [[215, 420], [468, 415], [742, 418]].forEach(([rx, ry]) => {
+      g.beginPath(); g.arc(rx, ry, 28, Math.PI, 0); g.fill();
+    });
+
+    // Curved S-bend dirt & cobblestone village road in front of the houses & temple!
+    g.fillStyle = '#3b281a';
+    g.fillRect(0, 418, W, GROUND - 418);
+    g.fillStyle = '#6b4c30';
+    g.beginPath();
+    g.moveTo(0, GROUND - 4);
+    g.bezierCurveTo(220, 434, 380, 422, 540, 436);
+    g.bezierCurveTo(700, 450, 820, 428, W, 438);
+    g.lineTo(W, GROUND);
+    g.lineTo(0, GROUND);
+    g.closePath(); g.fill();
+
+    // Grand Sacred Temple (right-center) sitting cleanly behind the road (y=318..422)!
+    g.fillStyle = '#6b5e62';
+    g.fillRect(584, 390, 156, 32); // temple stone base & steps ending above the road
+    g.fillStyle = '#85777b';
+    g.fillRect(592, 322, 140, 68);
+    g.fillStyle = '#4a3f43';
+    g.beginPath(); g.moveTo(576, 322); g.lineTo(662, 274); g.lineTo(748, 322); g.closePath(); g.fill();
+    g.strokeStyle = '#d4ac0d'; g.lineWidth = 2.2; g.stroke();
+    // Glowing sun-god emblem on temple pediment.
+    g.fillStyle = '#f4d03f';
+    g.beginPath(); g.arc(662, 302, 9, 0, Math.PI * 2); g.fill();
+    // Fluted temple columns.
+    g.fillStyle = '#a8999d';
+    [602, 628, 686, 712].forEach(px => g.fillRect(px, 324, 10, 66));
+    // Sacred golden altar & glowing brazier inside the temple!
+    g.fillStyle = '#2b1d20'; g.fillRect(642, 342, 40, 48);
+    g.fillStyle = '#f39c12'; g.fillRect(654, 370, 16, 20);
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(662, 364, 8, 0, Math.PI * 2); g.fill();
+
+    // Background & foreground medieval houses (sitting above the road so peasants never run through them!).
+    const drawHouse = (hx, hy, hw, hh, big, bg) => {
+      g.fillStyle = bg ? '#362419' : '#4a3222'; g.fillRect(hx, hy, hw, hh);
+      g.strokeStyle = '#21140c'; g.lineWidth = bg ? 2 : 3;
+      g.strokeRect(hx, hy, hw, hh);
+      if (big) {
+        g.beginPath(); g.moveTo(hx, hy + hh * 0.48); g.lineTo(hx + hw, hy + hh * 0.48); g.stroke();
+      }
+      g.fillStyle = bg ? '#21130d' : '#2c1b12';
+      g.beginPath(); g.moveTo(hx - 8, hy); g.lineTo(hx + hw / 2, hy - (big ? 36 : 22)); g.lineTo(hx + hw + 8, hy); g.closePath(); g.fill();
+      g.fillStyle = '#ffab00';
+      g.fillRect(hx + hw * 0.22, hy + hh * 0.2, bg ? 8 : 13, bg ? 10 : 15);
+      if (big) g.fillRect(hx + hw * 0.6, hy + hh * 0.2, bg ? 8 : 13, bg ? 10 : 15);
+    };
+    // Extra distant background houses nestled in front of the ruined castle wall.
+    drawHouse(115, 344, 54, 42, false, true);
+    drawHouse(308, 340, 58, 46, false, true);
+    drawHouse(438, 332, 68, 54, true, true);
+    drawHouse(518, 342, 56, 44, false, true);
+    drawHouse(742, 340, 52, 46, false, true);
+    // Foreground large & small houses ending at y=420 (behind the village road!).
+    drawHouse(175, 298, 118, 122, true, false);   // large house left
+    drawHouse(765, 294, 122, 126, true, false);   // large house right
+    drawHouse(26, 352, 78, 68, false, false);     // small house far left
+    drawHouse(355, 356, 74, 64, false, false);    // small house mid-left
+    drawHouse(902, 358, 52, 62, false, false);    // small house far right
+
+    // Charred wooden barrels along the edge of the village road.
+    const drawVBarrel = (bx, by) => {
+      g.fillStyle = '#75441d';
+      g.beginPath(); g.ellipse(bx, by - 14, 11, 15, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#2b190d'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = '#566573'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(bx - 10, by - 19); g.lineTo(bx + 10, by - 19); g.moveTo(bx - 10, by - 9); g.lineTo(bx + 10, by - 9); g.stroke();
+    };
+    drawVBarrel(132, 424); drawVBarrel(154, 424);
+    drawVBarrel(558, 424); drawVBarrel(746, 424);
+
+    // Scorched dirt & cobblestone village path ground.
+    const vfl = g.createLinearGradient(0, GROUND, 0, H);
+    vfl.addColorStop(0, '#5c432d'); vfl.addColorStop(1, '#261a10');
+    g.fillStyle = vfl; g.fillRect(0, GROUND, W, H - GROUND);
+    g.fillStyle = 'rgba(255, 160, 60, 0.14)'; g.fillRect(0, GROUND, W, 6);
+    g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 2;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 64) { g.moveTo(x, GROUND); g.lineTo(x - 16, H); }
+    g.moveTo(0, GROUND + 36); g.lineTo(W, GROUND + 36);
+    g.stroke();
+  } else {
+    // 3) NAVAL BATTLE — Full galleon deck with crow's nest, sails, ratlines, barrels & helm
+    const sky = g.createLinearGradient(0, 0, 0, 365);
+    sky.addColorStop(0, '#1155a6'); sky.addColorStop(0.6, '#3895d3'); sky.addColorStop(1, '#9ce3ff');
+    g.fillStyle = sky; g.fillRect(0, 0, W, 365);
+    const sun = g.createRadialGradient(480, 330, 10, 480, 330, 170);
+    sun.addColorStop(0, 'rgba(255, 244, 179, 0.85)'); sun.addColorStop(1, 'rgba(255, 210, 120, 0)');
+    g.fillStyle = sun; g.beginPath(); g.arc(480, 330, 170, 0, Math.PI * 2); g.fill();
+    // Deep turquoise-to-cobalt ocean backdrop.
+    const sea = g.createLinearGradient(0, 365, 0, GROUND);
+    sea.addColorStop(0, '#1a8fb8'); sea.addColorStop(1, '#0d4b7a');
+    g.fillStyle = sea; g.fillRect(0, 365, W, GROUND - 365);
+
+    // Foreground ship mainmasts, yardarms, furled sails & crow's nests!
+    [96, 864].forEach((mx, idx) => {
+      g.fillStyle = '#5c3419';
+      g.fillRect(mx - 8, 36, 16, GROUND - 36);
+      // Horizontal yardarm & billowing furled canvas sail.
+      g.fillRect(mx - 64, 128, 128, 8);
+      g.fillStyle = '#f5efe6';
+      g.beginPath();
+      g.moveTo(mx - 58, 134); g.quadraticCurveTo(mx - 28, 154, mx, 136);
+      g.quadraticCurveTo(mx + 28, 154, mx + 58, 134); g.closePath(); g.fill();
+      g.strokeStyle = '#d5c8b8'; g.lineWidth = 1.5; g.stroke();
+      // Crow's nest lookout basket near top of mast!
+      g.fillStyle = '#6e3f1f';
+      g.beginPath();
+      g.moveTo(mx - 22, 82); g.lineTo(mx + 22, 82); g.lineTo(mx + 16, 102); g.lineTo(mx - 16, 102);
+      g.closePath(); g.fill();
+      g.strokeStyle = '#3a1f0e'; g.lineWidth = 2; g.stroke();
+      // Rope ratlines (rigging ladders) descending to the gunwale.
+      g.strokeStyle = 'rgba(245, 222, 185, 0.58)'; g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(mx, 102); g.lineTo(mx - 68, GROUND - 36);
+      g.moveTo(mx, 102); g.lineTo(mx + 68, GROUND - 36);
+      for (let ry = 175; ry < GROUND - 45; ry += 32) {
+        const spread = ((ry - 102) / (GROUND - 138)) * 68;
+        g.moveTo(mx - spread, ry); g.lineTo(mx + spread, ry);
+      }
+      g.stroke();
+      // Bright naval pennants flying from mastheads.
+      g.fillStyle = idx === 0 ? '#e74c3c' : '#f4d03f';
+      g.beginPath();
+      if (idx === 0) { g.moveTo(mx + 8, 42); g.lineTo(mx + 64, 54); g.lineTo(mx + 8, 66); }
+      else { g.moveTo(mx - 8, 42); g.lineTo(mx - 64, 54); g.lineTo(mx - 8, 66); }
+      g.closePath(); g.fill();
+    });
+
+    // Raised bow forecastle (left) & stern quarterdeck (right) with curved 3D gunwales!
+    g.fillStyle = '#5c3419';
+    g.fillRect(0, GROUND - 66, 138, 66);
+    g.fillRect(822, GROUND - 66, 138, 66);
+    g.fillStyle = '#784523';
+    g.fillRect(0, GROUND - 72, 142, 8);
+    g.fillRect(818, GROUND - 72, 142, 8);
+    // Sloped curved ship railing dipping gracefully across the waist deck.
+    g.fillStyle = '#4a2914';
+    g.beginPath();
+    g.moveTo(136, GROUND - 64); g.quadraticCurveTo(W / 2, GROUND - 24, 824, GROUND - 64);
+    g.lineTo(824, GROUND); g.lineTo(136, GROUND); g.closePath(); g.fill();
+    g.strokeStyle = '#8d5524'; g.lineWidth = 7;
+    g.beginPath(); g.moveTo(136, GROUND - 64); g.quadraticCurveTo(W / 2, GROUND - 24, 824, GROUND - 64); g.stroke();
+    g.fillStyle = '#6e3f1f';
+    for (let x = 160; x < 810; x += 48) {
+      const u = (x - 136) / (824 - 136);
+      const ry = GROUND - 64 + 4 * u * (1 - u) * 40;
+      g.fillRect(x, ry, 7, GROUND - ry);
+    }
+    // Brass stern lantern on quarterdeck.
+    g.fillStyle = '#f4d03f'; g.fillRect(928, GROUND - 92, 10, 14);
+    g.fillStyle = '#3e2723'; g.fillRect(931, GROUND - 78, 4, 10);
+
+    // Ship deck props: cannons on carriages, cannonballs, cargo hatch, barrels, crates & helm!
+    const drawBarrel = (bx, by) => {
+      g.fillStyle = '#8d5524';
+      g.beginPath(); g.ellipse(bx, by - 16, 13, 17, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#3e2723'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = '#566573'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(bx - 12, by - 22); g.lineTo(bx + 12, by - 22); g.moveTo(bx - 12, by - 10); g.lineTo(bx + 12, by - 10); g.stroke();
+    };
+    drawBarrel(44, GROUND - 66); drawBarrel(72, GROUND - 66);
+    drawBarrel(166, GROUND); drawBarrel(794, GROUND);
+    drawBarrel(902, GROUND - 66);
+    // Wooden cargo hatch grate in center deck.
+    g.fillStyle = '#3e2211'; g.fillRect(425, GROUND - 8, 110, 8);
+    // Two naval cannons on wheeled oak carriages + cannonball stacks.
+    [[260, 1], [700, -1]].forEach(([cx, dir]) => {
+      g.fillStyle = '#2c3e50';
+      g.fillRect(cx - 14, GROUND - 22, 28, 11);
+      g.fillStyle = '#5c3419'; g.fillRect(cx - 10, GROUND - 13, 20, 9);
+      g.fillStyle = '#1c2833';
+      g.beginPath(); g.arc(cx - 6, GROUND - 4, 4.5, 0, Math.PI * 2); g.arc(cx + 6, GROUND - 4, 4.5, 0, Math.PI * 2); g.fill();
+      // Stacked cannonballs beside cannon.
+      g.fillStyle = '#1c2833';
+      g.beginPath(); g.arc(cx + dir * 22, GROUND - 3, 3.5, 0, Math.PI * 2); g.arc(cx + dir * 29, GROUND - 3, 3.5, 0, Math.PI * 2); g.arc(cx + dir * 25.5, GROUND - 8, 3.5, 0, Math.PI * 2); g.fill();
+    });
+    // Coiled rope & wooden crate.
+    g.fillStyle = '#a06834'; g.fillRect(194, GROUND - 24, 26, 24);
+    g.strokeStyle = '#4e342e'; g.lineWidth = 2; g.strokeRect(194, GROUND - 24, 26, 24);
+    g.strokeStyle = '#d7b899'; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(755, GROUND - 4, 14, 4.5, 0, 0, Math.PI * 2); g.stroke();
+    // Ship's wooden helm wheel on the raised quarterdeck (right).
+    g.strokeStyle = '#5c3419'; g.lineWidth = 3.5;
+    g.beginPath(); g.arc(845, GROUND - 90, 16, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 2;
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      g.beginPath(); g.moveTo(845, GROUND - 90); g.lineTo(845 + Math.cos(ang) * 20, GROUND - 90 + Math.sin(ang) * 20); g.stroke();
+    }
+
+    // Rich sunlit timber ship deck floor with perspective plank seams.
+    const deck = g.createLinearGradient(0, GROUND, 0, H);
+    deck.addColorStop(0, '#a36032'); deck.addColorStop(1, '#572c12');
+    g.fillStyle = deck; g.fillRect(0, GROUND, W, H - GROUND);
+    g.fillStyle = '#c47d48'; g.fillRect(0, GROUND, W, 8);
+    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
+    g.beginPath();
+    for (let x = -60; x <= W + 60; x += 68) {
+      g.moveTo(W / 2 + (x - W / 2) * 0.84, GROUND);
+      g.lineTo(x, H);
+    }
+    g.moveTo(0, GROUND + 26); g.lineTo(W, GROUND + 26);
+    g.moveTo(0, GROUND + 54); g.lineTo(W, GROUND + 54);
+    g.stroke();
   }
-  g.stroke();
+
+  mapStaticCache[mapId] = c;
+  return c;
+}
+
+function drawMiniKnightDuel(g, cx, baseY, t, phase) {
+  const clash = Math.sin(t * 5.2 + phase);
+  const swing = Math.sin(t * 10.4 + phase);
+  const sep = 14 + Math.abs(clash) * 8;
+  // Left mini-knight (blue)
+  const lx = cx - sep * 0.5, rx = cx + sep * 0.5;
+  g.fillStyle = '#2980b9';
+  g.fillRect(lx - 4, baseY - 18, 8, 12);
+  g.fillStyle = '#bdc3c7';
+  g.beginPath(); g.arc(lx, baseY - 21, 4, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#ecf0f1'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(lx + 3, baseY - 14); g.lineTo(lx + 11 + swing * 4, baseY - 20 + clash * 5); g.stroke();
+  // Right mini-knight (red)
+  g.fillStyle = '#c0392b';
+  g.fillRect(rx - 4, baseY - 18, 8, 12);
+  g.fillStyle = '#bdc3c7';
+  g.beginPath(); g.arc(rx, baseY - 21, 4, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#ecf0f1'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(rx - 3, baseY - 14); g.lineTo(rx - 11 - swing * 4, baseY - 20 - clash * 5); g.stroke();
+  // Sword clash sparks when blades meet!
+  if (Math.abs(clash) < 0.28) {
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(cx, baseY - 19, 3.5, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function drawMapDynamic(mapId, g, t) {
+  // Subtle drifting sky clouds across all outdoor maps.
+  g.fillStyle = 'rgba(255,255,255,0.45)';
+  g.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const x = ((t * 10 * (i % 2 + 1) + i * 260) % (W + 240)) - 120;
+    const y = 44 + i * 26;
+    g.moveTo(x + 42, y); g.ellipse(x, y, 42, 11, 0, 0, Math.PI * 2);
+  }
+  g.fill();
+
+  if (mapId === 'colosseum') {
+    // 4 dense rows of cheering spectators following the EXACT quadratic seat curve,
+    // scaled by depth (smaller in back, noticeably larger in the front row!).
+    const colors = ['#e74c3c', '#f4d03f', '#3498db', '#ecf0f1', '#e67e22', '#9b59b6'];
+    const tierSide  = [164, 214, 272, 340];
+    const tierMid   = [222, 264, 312, 366];
+    const tierScale = [0.68, 0.86, 1.06, 1.28];
+    for (let tier = 0; tier < 4; tier++) {
+      const baseSc = tierScale[tier];
+      for (let i = 0; i < 32; i++) {
+        // Natural deterministic scatter so spectators don't form a rigid straight grid!
+        const h1 = Math.sin(i * 12.9898 + tier * 78.233) * 43758.5453;
+        const r1 = h1 - Math.floor(h1);
+        const h2 = Math.sin(i * 39.346 + tier * 11.135) * 24634.6345;
+        const r2 = h2 - Math.floor(h2);
+        const px = 14 + i * 30 + (tier % 2) * 13 + (r1 - 0.5) * 14;
+        if (tier === 3 && px > 420 && px < 540) continue; // skip royal box area
+        const u = Math.max(0, Math.min(1, px / W));
+        const curveY = tierSide[tier] + 2 * u * (1 - u) * (tierMid[tier] - tierSide[tier]);
+        const sc = baseSc * (0.9 + r2 * 0.22);
+        const jump = Math.abs(Math.sin(t * (3.8 + (i % 3) * 0.7) + i * 0.8 + tier * 1.1)) * 4.5 * sc;
+        const py = curveY + (r2 - 0.5) * 8 - jump;
+        g.fillStyle = colors[(i + tier * 2) % colors.length];
+        g.fillRect(px - 3.5 * sc, py - 11 * sc, 7 * sc, 11 * sc);
+        g.fillStyle = '#f5cba7';
+        g.beginPath(); g.arc(px, py - 13.5 * sc, 3 * sc, 0, Math.PI * 2); g.fill();
+        const wave = Math.sin(t * 9.5 + i * 1.3 + tier) * 2.8 * sc;
+        g.strokeStyle = '#f5cba7'; g.lineWidth = 1.8 * sc;
+        g.beginPath();
+        g.moveTo(px - 3 * sc, py - 9 * sc); g.lineTo(px - 6.5 * sc, py - 16 * sc + wave);
+        g.moveTo(px + 3 * sc, py - 9 * sc); g.lineTo(px + 6.5 * sc, py - 16 * sc - wave);
+        g.stroke();
+      }
+    }
+    // Little traveling sand clouds drifting across the arena floor!
+    for (let c = 0; c < 6; c++) {
+      const sx = ((t * (28 + (c % 3) * 14) + c * 190) % (W + 160)) - 80;
+      const sy = GROUND + 4 + (c % 3) * 9 + Math.sin(t * 2.5 + c) * 2;
+      g.fillStyle = 'rgba(248, 224, 170, 0.34)';
+      g.beginPath();
+      g.ellipse(sx, sy, 22, 6, 0, 0, Math.PI * 2);
+      g.ellipse(sx - 14, sy + 2, 14, 4.5, 0, 0, Math.PI * 2);
+      g.ellipse(sx + 15, sy + 1.5, 13, 4, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (mapId === 'village') {
+    // Dense smoke plumes & roaring fire filling the sky above the pillaged village!
+    const fires = [
+      [66, 344, 1.0], [234, 282, 1.4], [392, 348, 0.9],
+      [664, 294, 1.15], [826, 276, 1.45], [926, 352, 0.85]
+    ];
+    for (let i = 0; i < fires.length; i++) {
+      const [fx, fy, sc] = fires[i];
+      const flick = Math.sin(t * 14 + i * 1.9) * 5 * sc;
+      for (let s = 0; s < 4; s++) {
+        const prog = ((t * 0.35 + s * 0.25 + i * 0.17) % 1);
+        g.fillStyle = `rgba(38, 32, 36, ${(1 - prog) * 0.48})`;
+        g.beginPath();
+        g.arc(fx + Math.sin(t * 1.8 + s + i) * 14, fy - 24 - prog * 190, (12 + prog * 28) * sc, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#ff5722';
+      g.beginPath(); g.ellipse(fx, fy, (16 + flick * 0.4) * sc, (26 + flick) * sc, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffca28';
+      g.beginPath(); g.ellipse(fx, fy + 4, 8 * sc, (15 + flick * 0.5) * sc, 0, 0, Math.PI * 2); g.fill();
+    }
+    // Floating glowing embers filling the sky.
+    g.fillStyle = 'rgba(255, 200, 80, 0.85)';
+    for (let e = 0; e < 18; e++) {
+      const ex = (e * 57 + Math.sin(t * 1.9 + e) * 28) % W;
+      const ey = GROUND - 20 - ((t * (38 + (e % 4) * 12) + e * 61) % 390);
+      g.beginPath(); g.arc(ex, ey, (e % 2) + 1.5, 0, Math.PI * 2); g.fill();
+    }
+    // Villagers kneeling & bowing in prayer to the gods on the temple steps!
+    [608, 636, 706].forEach((vx, idx) => {
+      const bow = Math.sin(t * 2.8 + idx * 1.3) * 2.5;
+      g.fillStyle = idx === 1 ? '#d4ac0d' : '#aed6f1';
+      g.fillRect(vx - 3.5, 384, 7, 10);
+      g.fillStyle = '#f5cba7';
+      g.beginPath(); g.arc(vx + 2, 382 + bow, 3.2, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f5cba7'; g.lineWidth = 1.8;
+      g.beginPath(); g.moveTo(vx + 2, 386 + bow); g.lineTo(vx + 8, 381 + bow); g.stroke();
+    });
+    // Peasants fleeing strictly along the curved open village road (in front of all houses!)
+    // while enemy raiders chase and attack them!
+    [[0, 0.0], [1, 0.52]].forEach(([ci, offset]) => {
+      const prog = ((t * 0.22 + offset) % 1);
+      const px = 80 + prog * 740;
+      const py = 452 - Math.sin(prog * Math.PI * 2) * 5;
+      const rx = px - 36;
+      const ry = py + 1;
+      // Fleeing peasant (arms flailing forward/up!)
+      const flail = Math.sin(t * 14 + ci) * 4;
+      g.fillStyle = ci === 0 ? '#a9dfbf' : '#f9e79f';
+      g.fillRect(px - 3.5, py - 15, 7, 11);
+      g.fillStyle = '#f5cba7';
+      g.beginPath(); g.arc(px, py - 18, 3.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f5cba7'; g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(px + 2, py - 12); g.lineTo(px + 9, py - 18 + flail);
+      g.moveTo(px - 2, py - 12); g.lineTo(px - 7, py - 17 - flail);
+      g.stroke();
+      // Chasing enemy raider swinging blade at the peasant!
+      const slash = Math.sin(t * 11 + ci);
+      g.fillStyle = '#c0392b';
+      g.fillRect(rx - 4, ry - 17, 8, 12);
+      g.fillStyle = '#7f8c8d';
+      g.beginPath(); g.arc(rx, ry - 20, 3.8, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#ecf0f1'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(rx + 3, ry - 13); g.lineTo(rx + 14, ry - 18 + slash * 6); g.stroke();
+    });
+  } else {
+    // Distant ocean wave crests BEHIND the ships so waves never cut through hulls!
+    g.strokeStyle = 'rgba(174, 226, 255, 0.32)'; g.lineWidth = 2;
+    g.beginPath();
+    for (let row = 0; row < 2; row++) {
+      const wy = 372 + row * 12;
+      const off = ((t * (18 + row * 6)) % 90);
+      for (let x = -90 + off; x < W; x += 90) {
+        g.moveTo(x, wy); g.quadraticCurveTo(x + 22, wy - 4, x + 45, wy);
+      }
+    }
+    g.stroke();
+
+    // Burning sinking ship + two dueling background ships!
+    const ships = [
+      { x: 265, y: 386, phase: 0.4, sailCol: '#c0392b', burning: false },
+      { x: 485, y: 392, phase: 1.3, sailCol: '#4a235a', burning: true },
+      { x: 695, y: 384, phase: 2.1, sailCol: '#2980b9', burning: false }
+    ];
+    for (const s of ships) {
+      const bobY = Math.sin(t * 2.2 + s.phase) * 4;
+      const tilt = (s.burning ? 0.14 : 0) + Math.sin(t * 1.8 + s.phase) * 0.045;
+      g.save();
+      g.translate(s.x, s.y + bobY);
+      g.rotate(tilt);
+      // Mast & wind-filled sail behind the duelers.
+      g.fillStyle = '#3e2211'; g.fillRect(-3, -78, 6, 76);
+      g.fillStyle = s.sailCol;
+      g.beginPath(); g.moveTo(-26, -72); g.quadraticCurveTo(0, -64, 26, -72);
+      g.lineTo(24, -36); g.quadraticCurveTo(0, -30, -24, -36); g.closePath(); g.fill();
+      // Ship hull.
+      g.fillStyle = '#5c3419';
+      g.beginPath();
+      g.moveTo(-58, -10); g.lineTo(58, -10); g.lineTo(44, 12); g.lineTo(-44, 12);
+      g.closePath(); g.fill();
+      g.fillStyle = '#3a1f0e'; g.fillRect(-62, -13, 124, 4);
+      if (s.burning) {
+        for (let sm = 0; sm < 3; sm++) {
+          const prog = ((t * 0.4 + sm * 0.33) % 1);
+          g.fillStyle = `rgba(35, 35, 40, ${(1 - prog) * 0.5})`;
+          g.beginPath(); g.arc(-10 + Math.sin(t * 2 + sm) * 10, -30 - prog * 95, 9 + prog * 16, 0, Math.PI * 2); g.fill();
+        }
+        const flick = Math.sin(t * 14) * 3;
+        g.fillStyle = '#ff5722'; g.beginPath(); g.ellipse(-8, -22, 14 + flick * 0.4, 20 + flick, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#ffca28'; g.beginPath(); g.ellipse(-8, -18, 7, 11 + flick * 0.4, 0, 0, Math.PI * 2); g.fill();
+      } else {
+        drawMiniKnightDuel(g, 0, -13, t, s.phase);
+      }
+      g.restore();
+    }
+  }
 }
 
 function drawBackground() {
-  ensureBackgroundCache();
-  ctx.drawImage(bgCanvas, 0, 0);
-
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.beginPath();
-  for (let i = 0; i < 5; i++) {
-    const x = ((time * 12 * (i % 2 + 1) + i * 230) % (W + 260)) - 130;
-    const y = 55 + i * 28;
-    ctx.moveTo(x + 45, y);
-    ctx.ellipse(x, y, 45, 13, 0, 0, Math.PI * 2);
-    ctx.moveTo(x + 70, y + 4);
-    ctx.ellipse(x + 35, y + 4, 35, 11, 0, 0, Math.PI * 2);
-    ctx.moveTo(x - 3, y + 4);
-    ctx.ellipse(x - 35, y + 4, 32, 10, 0, 0, Math.PI * 2);
-  }
-  ctx.fill();
-
-  for (let i = 0; i < TORCH_XS.length; i++) {
-    const x = TORCH_XS[i];
-    const flick = Math.sin(time * 11 + x) * 3;
-    ctx.fillStyle = '#ff9800'; ctx.beginPath(); ctx.ellipse(x, GROUND - 102, 8 + flick, 14, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = PALETTE.brightYellow; ctx.beginPath(); ctx.ellipse(x, GROUND - 100, 4, 8, 0, 0, Math.PI * 2); ctx.fill();
-  }
+  ctx.drawImage(ensureMapStatic(currentMap), 0, 0);
+  drawMapDynamic(currentMap, ctx, time);
 }
 
 function drawSetupHint() {
@@ -3886,16 +4445,22 @@ const previewDummy = {
   weapon: 'sword', isPlayer: true, colors: null
 };
 let menuHover = null;
+const menuCardPop   = [0, 0];
+const carouselTarget = [0, 0];
+const carouselVisual = [0, 0];
+const bgFadeL = { from: 'sword', to: 'sword', t: 1 };
+const bgFadeR = { from: 'sword', to: 'sword', t: 1 };
+let bgLastTime = 0;
 
 function menuSlotRects() {
   const rects = [];
-  const sw = 98, sh = 104, gap = 10, sy = 56;
-  for (let i = 0; i < MENU_CHARS.length; i++) {
-    rects.push({ kind: 'player', value: MENU_CHARS[i].weapon, meta: MENU_CHARS[i],
-                 x: 24 + i * (sw + gap), y: sy, w: sw, h: sh });
-    rects.push({ kind: 'ai', value: MENU_CHARS[i].weapon, meta: MENU_CHARS[i],
-                 x: W - 24 - (3 - i) * sw - (2 - i) * gap, y: sy, w: sw, h: sh });
-  }
+  // Flanking < and > carousel arrow buttons around each side's center character.
+  rects.push({ kind: 'cycle', side: 'player', dir: -1, x: 228 - 114, y: 342, w: 34, h: 44 });
+  rects.push({ kind: 'cycle', side: 'player', dir: 1,  x: 228 + 80,  y: 342, w: 34, h: 44 });
+
+  rects.push({ kind: 'cycle', side: 'ai',     dir: -1, x: 732 - 114, y: 342, w: 34, h: 44 });
+  rects.push({ kind: 'cycle', side: 'ai',     dir: 1,  x: 732 + 80,  y: 342, w: 34, h: 44 });
+
   // Start Fight trigger right in the center between the two live fighters.
   rects.push({ kind: 'start', value: 'start', x: W / 2 - 116, y: 312, w: 232, h: 52 });
   // Difficulty strip cleanly across the wooden floor.
@@ -3905,7 +4470,7 @@ function menuSlotRects() {
     rects.push({ kind: 'diff', value: MENU_DIFF_ORDER[i],
                  x: dx0 + i * (dw + dgap), y: 472, w: dw, h: dh });
   }
-  // Gamemodes toggle button centered between the two character slot rows (below gear).
+  // Gamemodes toggle button centered at the top (below gear).
   rects.push({ kind: 'mode', value: 'toggle', x: W / 2 - 114, y: 66, w: 228, h: 36 });
   return rects;
 }
@@ -3962,39 +4527,55 @@ function drawWarriorBackdrop(g, weapon, isPlayer) {
 
   if (weapon === 'sword' && isPlayer) {
     // 1) CRUSADER (Left) — Gothic Fortress & Stained-Glass Cathedral Arch
-    sky.addColorStop(0, '#0a1c3f');
-    sky.addColorStop(0.58, '#1a417a');
-    sky.addColorStop(1, '#2b6cb0');
+    sky.addColorStop(0, '#0c224d');
+    sky.addColorStop(0.55, '#1d4f91');
+    sky.addColorStop(1, '#3b82c4');
     g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
-    const rg = g.createRadialGradient(235, 225, 16, 235, 225, 195);
-    rg.addColorStop(0, 'rgba(133, 193, 233, 0.50)');
+    const rg = g.createRadialGradient(235, 225, 16, 235, 225, 205);
+    rg.addColorStop(0, 'rgba(133, 214, 255, 0.58)');
+    rg.addColorStop(0.55, 'rgba(245, 176, 65, 0.24)');
     rg.addColorStop(1, 'rgba(21, 67, 96, 0)');
     g.fillStyle = rg; g.fillRect(0, 0, W / 2 + 70, GROUND);
     // Castle battlements & keep towers with stone rim highlight.
-    g.fillStyle = '#091529';
+    g.fillStyle = '#12233f';
     g.fillRect(0, 260, 190, GROUND - 260);
     g.fillRect(280, 290, 195, GROUND - 290);
     g.fillRect(45, 165, 86, GROUND - 165);
     for (let x = 0; x < 480; x += 26) g.fillRect(x, (x < 190 ? 246 : 276), 14, 16);
-    // Warm lit arrow-slit windows & Gothic stained-glass arch.
-    g.fillStyle = 'rgba(244, 208, 63, 0.65)';
+    g.strokeStyle = 'rgba(174, 214, 241, 0.30)'; g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(45, 165); g.lineTo(131, 165);
+    g.moveTo(0, 260); g.lineTo(190, 260);
+    g.moveTo(280, 290); g.lineTo(475, 290);
+    g.stroke();
+    // Warm lit arrow-slit windows & colorful Gothic stained-glass arch + rose window.
+    g.fillStyle = 'rgba(247, 220, 111, 0.85)';
     g.fillRect(72, 265, 6, 18); g.fillRect(98, 265, 6, 18);
-    g.strokeStyle = 'rgba(174, 214, 241, 0.48)'; g.lineWidth = 2.6;
+    g.fillStyle = 'rgba(52, 152, 219, 0.32)';
     g.beginPath();
     g.moveTo(175, GROUND); g.lineTo(175, 245);
     g.quadraticCurveTo(235, 165, 295, 245); g.lineTo(295, GROUND);
+    g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(214, 234, 248, 0.65)'; g.lineWidth = 2.8;
     g.stroke();
+    // Stained-glass rose window petals.
+    g.fillStyle = 'rgba(231, 76, 60, 0.65)';
+    g.beginPath(); g.arc(88, 225, 20, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(244, 208, 63, 0.78)';
+    g.beginPath(); g.arc(88, 225, 11, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(214, 234, 248, 0.75)'; g.lineWidth = 2;
     g.beginPath(); g.arc(88, 225, 22, 0, Math.PI * 2); g.stroke();
     // Crusader banner.
-    g.fillStyle = 'rgba(41, 128, 185, 0.72)';
+    g.fillStyle = '#2980b9';
     g.beginPath(); g.moveTo(132, 190); g.lineTo(164, 190); g.lineTo(164, 278); g.lineTo(148, 296); g.lineTo(132, 278); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(244, 208, 63, 0.85)';
+    g.strokeStyle = 'rgba(244, 208, 63, 0.75)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = '#f4d03f';
     g.fillRect(146, 204, 4, 58); g.fillRect(137, 222, 22, 4);
     // Castle flagstone ground.
     const gf = g.createLinearGradient(0, GROUND, 0, H);
-    gf.addColorStop(0, '#2c3e55'); gf.addColorStop(1, '#141e2e');
+    gf.addColorStop(0, '#365070'); gf.addColorStop(1, '#162336');
     g.fillStyle = gf; g.fillRect(0, GROUND, W, H - GROUND);
-    g.strokeStyle = 'rgba(174, 214, 241, 0.14)'; g.lineWidth = 1.5;
+    g.strokeStyle = 'rgba(174, 214, 241, 0.22)'; g.lineWidth = 1.5;
     g.beginPath();
     for (let x = 0; x <= 520; x += 65) { g.moveTo(x, GROUND); g.lineTo(x - 16, H); }
     g.moveTo(0, GROUND + 36); g.lineTo(520, GROUND + 36);
@@ -4058,40 +4639,75 @@ function drawWarriorBackdrop(g, weapon, isPlayer) {
 
   if (weapon === 'axe' && isPlayer) {
     // 3) NORSE (Left) — Arctic Fjord, Aurora Borealis & Viking Longship
-    sky.addColorStop(0, '#041224');
-    sky.addColorStop(0.55, '#0d2e4a');
-    sky.addColorStop(1, '#1a4a6e');
+    sky.addColorStop(0, '#071d3d');
+    sky.addColorStop(0.52, '#114b7a');
+    sky.addColorStop(1, '#267cb5');
     g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
-    // Bright shimmering Aurora Borealis ribbons.
-    const aur = g.createLinearGradient(20, 80, 440, 220);
-    aur.addColorStop(0, 'rgba(46, 204, 113, 0.12)');
-    aur.addColorStop(0.5, 'rgba(52, 231, 168, 0.48)');
-    aur.addColorStop(1, 'rgba(93, 173, 226, 0.18)');
+    // Vivid multi-band Aurora Borealis ribbons.
+    const aur = g.createLinearGradient(20, 75, 460, 220);
+    aur.addColorStop(0, 'rgba(46, 204, 113, 0.28)');
+    aur.addColorStop(0.45, 'rgba(46, 238, 178, 0.68)');
+    aur.addColorStop(0.75, 'rgba(93, 173, 226, 0.52)');
+    aur.addColorStop(1, 'rgba(165, 105, 189, 0.42)');
     g.fillStyle = aur;
     g.beginPath();
-    g.moveTo(0, 175); g.quadraticCurveTo(130, 75, 260, 152);
-    g.quadraticCurveTo(380, 212, 490, 115); g.lineTo(490, 205);
+    g.moveTo(0, 175); g.quadraticCurveTo(130, 70, 260, 148);
+    g.quadraticCurveTo(380, 208, 490, 110); g.lineTo(490, 205);
     g.quadraticCurveTo(360, 275, 235, 210); g.quadraticCurveTo(110, 155, 0, 235);
     g.closePath(); g.fill();
+    const aur2 = g.createLinearGradient(0, 110, 440, 180);
+    aur2.addColorStop(0, 'rgba(165, 105, 189, 0.20)');
+    aur2.addColorStop(0.5, 'rgba(26, 188, 156, 0.45)');
+    aur2.addColorStop(1, 'rgba(82, 240, 180, 0.18)');
+    g.fillStyle = aur2;
+    g.beginPath();
+    g.moveTo(0, 125); g.quadraticCurveTo(160, 45, 310, 115);
+    g.quadraticCurveTo(410, 155, 490, 82); g.lineTo(490, 140);
+    g.quadraticCurveTo(380, 195, 285, 150); g.quadraticCurveTo(150, 100, 0, 168);
+    g.closePath(); g.fill();
     // Jagged snow-capped fjord peaks.
-    g.fillStyle = '#091524';
+    g.fillStyle = '#10263f';
     g.beginPath();
     g.moveTo(0, GROUND); g.lineTo(0, 285); g.lineTo(90, 205); g.lineTo(175, 295);
     g.lineTo(275, 220); g.lineTo(375, 315); g.lineTo(485, 260); g.lineTo(485, GROUND);
     g.closePath(); g.fill();
-    // Fjord water & Drakkar longship silhouette.
-    g.fillStyle = '#06111e'; g.fillRect(0, 388, W / 2 + 60, GROUND - 388);
-    g.fillStyle = '#0d1929';
+    // Snow caps on the peaks.
+    g.fillStyle = 'rgba(214, 240, 255, 0.72)';
+    [[90, 205, 28], [275, 220, 26], [485, 260, 20]].forEach(([px, py, pw]) => {
+      g.beginPath();
+      g.moveTo(px, py); g.lineTo(px - pw, py + 28); g.lineTo(px - pw * 0.3, py + 22);
+      g.lineTo(px, py + 31); g.lineTo(px + pw * 0.35, py + 22); g.lineTo(px + pw, py + 28);
+      g.closePath(); g.fill();
+    });
+    // Fjord water with shimmering aurora reflection & Drakkar longship.
+    g.fillStyle = '#0b2540'; g.fillRect(0, 388, W / 2 + 60, GROUND - 388);
+    g.strokeStyle = 'rgba(46, 238, 178, 0.28)'; g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(30, 408); g.lineTo(190, 408);
+    g.moveTo(240, 424); g.lineTo(410, 424);
+    g.moveTo(80, 440); g.lineTo(300, 440);
+    g.stroke();
+    // Drakkar hull.
+    g.fillStyle = '#5c341d';
     g.beginPath();
     g.moveTo(85, 390); g.quadraticCurveTo(145, 405, 215, 390);
     g.lineTo(205, 376); g.quadraticCurveTo(145, 388, 95, 376); g.closePath(); g.fill();
+    g.fillStyle = '#3e2110';
     g.fillRect(148, 310, 4, 72);
-    g.fillStyle = 'rgba(52, 152, 219, 0.70)';
+    // Painted blue & gold striped Viking sail.
+    g.fillStyle = '#2e86de';
     g.beginPath(); g.moveTo(122, 322); g.quadraticCurveTo(152, 336, 180, 322);
     g.lineTo(178, 360); g.quadraticCurveTo(152, 368, 124, 360); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(244, 208, 63, 0.85)';
+    g.fillRect(137, 328, 7, 34); g.fillRect(157, 328, 7, 34);
+    // Round painted shields along gunwale.
+    ['#e74c3c', '#f4d03f', '#3498db', '#f4d03f', '#e74c3c'].forEach((sc, idx) => {
+      g.fillStyle = sc;
+      g.beginPath(); g.arc(114 + idx * 18, 386, 4.5, 0, Math.PI * 2); g.fill();
+    });
     // Frosty snow & ice ground.
     const nf = g.createLinearGradient(0, GROUND, 0, H);
-    nf.addColorStop(0, '#5c7f99'); nf.addColorStop(0.35, '#2b4760'); nf.addColorStop(1, '#122233');
+    nf.addColorStop(0, '#7fa8c9'); nf.addColorStop(0.35, '#365d80'); nf.addColorStop(1, '#183049');
     g.fillStyle = nf; g.fillRect(0, GROUND, W, H - GROUND);
     return;
   }
@@ -4140,36 +4756,83 @@ function drawWarriorBackdrop(g, weapon, isPlayer) {
   }
 
   if (weapon === 'dagger' && isPlayer) {
-    // 5) SHINOBI (Left) — Moonlit Bamboo Grove & Pagoda Silhouette
-    sky.addColorStop(0, '#050c1f');
-    sky.addColorStop(0.55, '#10274f');
-    sky.addColorStop(1, '#1b3d73');
+    // 5) SHINOBI (Left) — Moonlit Bamboo Grove & Grounded Multi-Tiered Pagoda
+    sky.addColorStop(0, '#091a3e');
+    sky.addColorStop(0.55, '#16427a');
+    sky.addColorStop(1, '#2672ad');
     g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
-    const mg = g.createRadialGradient(135, 155, 18, 135, 155, 125);
-    mg.addColorStop(0, 'rgba(214, 234, 248, 0.58)');
+    // Soft twilight mist glow near horizon.
+    const mist = g.createLinearGradient(0, 330, 0, GROUND);
+    mist.addColorStop(0, 'rgba(72, 201, 176, 0)');
+    mist.addColorStop(1, 'rgba(72, 201, 176, 0.24)');
+    g.fillStyle = mist; g.fillRect(0, 330, W / 2 + 70, GROUND - 330);
+    // Glowing full moon & halo.
+    const mg = g.createRadialGradient(135, 155, 18, 135, 155, 145);
+    mg.addColorStop(0, 'rgba(214, 240, 255, 0.72)');
+    mg.addColorStop(0.5, 'rgba(133, 193, 233, 0.26)');
     mg.addColorStop(1, 'rgba(21, 67, 96, 0)');
-    g.fillStyle = mg; g.fillRect(0, 20, 280, 280);
-    g.fillStyle = '#f4f9fd';
+    g.fillStyle = mg; g.fillRect(0, 10, 300, 300);
+    g.fillStyle = '#f8fcff';
     g.beginPath(); g.arc(135, 155, 34, 0, Math.PI * 2); g.fill();
-    // Distant pagoda tiers silhouette.
-    g.fillStyle = '#081224';
-    [335, 290, 248].forEach((py, idx) => {
-      const pw = 96 - idx * 20;
-      g.fillRect(320 - pw / 2, py, pw, 44);
+    // Grounded pagoda: stone plinth & ground-floor hall resting solidly on GROUND!
+    g.fillStyle = '#1b2e47';
+    g.fillRect(252, GROUND - 16, 136, 16);
+    g.fillStyle = '#4a6b8c';
+    g.fillRect(250, GROUND - 18, 140, 3);
+    g.fillStyle = '#101d36';
+    g.fillRect(262, 376, 116, GROUND - 16 - 376);
+    // Pagoda spire (sorin) at top.
+    g.fillStyle = '#d4ac0d';
+    g.fillRect(318, 212, 4, 38);
+    // Pagoda upper tiers + eaves + warm lit shoji windows.
+    [376, 335, 290, 248].forEach((py, idx) => {
+      const pw = idx === 0 ? 116 : 96 - (idx - 1) * 20;
+      if (idx > 0) {
+        g.fillStyle = '#101d36';
+        g.fillRect(320 - pw / 2, py, pw, 44);
+      }
+      // Deep crimson-lacquer eave trim.
+      g.fillStyle = '#922b21';
       g.beginPath();
-      g.moveTo(320 - pw * 0.72, py + 4); g.quadraticCurveTo(320, py - 10, 320 + pw * 0.72, py + 4);
-      g.lineTo(320 + pw * 0.52, py + 12); g.lineTo(320 - pw * 0.52, py + 12); g.closePath(); g.fill();
+      g.moveTo(320 - pw * 0.72, py + 4); g.quadraticCurveTo(320, py - 11, 320 + pw * 0.72, py + 4);
+      g.lineTo(320 + pw * 0.54, py + 13); g.lineTo(320 - pw * 0.54, py + 13); g.closePath(); g.fill();
+      // Warm amber shoji window glow on each tier.
+      g.fillStyle = 'rgba(255, 206, 84, 0.82)';
+      const wy = py + 18;
+      if (idx === 0) {
+        g.fillRect(284, wy, 14, 24); g.fillRect(313, wy, 14, 24); g.fillRect(342, wy, 14, 24);
+      } else {
+        g.fillRect(320 - pw * 0.22, wy, pw * 0.44, 14);
+      }
     });
-    // Tall bamboo stalks.
-    g.strokeStyle = '#07172b';
+    // Rich emerald-jade bamboo stalks & leaf clusters.
+    g.strokeStyle = '#0f4c3a';
     [36, 72, 205, 395, 430].forEach((bx, idx) => {
       g.lineWidth = idx % 2 === 0 ? 7 : 5;
-      g.beginPath(); g.moveTo(bx, GROUND); g.lineTo(bx + (idx % 2 === 0 ? -8 : 10), 40); g.stroke();
+      const topX = bx + (idx % 2 === 0 ? -8 : 10);
+      g.beginPath(); g.moveTo(bx, GROUND); g.lineTo(topX, 40); g.stroke();
+      g.fillStyle = '#196f54';
+      [120, 210, 300].forEach((ly, li) => {
+        const lx = bx + (topX - bx) * ((GROUND - ly) / (GROUND - 40));
+        g.beginPath();
+        g.ellipse(lx + (li % 2 === 0 ? 12 : -12), ly, 12, 3.2, li % 2 === 0 ? -0.35 : 0.35, 0, Math.PI * 2);
+        g.fill();
+      });
     });
-    // Dark moonlit shrine stone ground.
+    // Moonlit fireflies.
+    g.fillStyle = 'rgba(163, 247, 191, 0.82)';
+    [[60, 340], [180, 310], [235, 395], [405, 285], [445, 370]].forEach(([fx, fy]) => {
+      g.beginPath(); g.arc(fx, fy, 2.5, 0, Math.PI * 2); g.fill();
+    });
+    // Moonlit shrine stone ground.
     const sf = g.createLinearGradient(0, GROUND, 0, H);
-    sf.addColorStop(0, '#1e334d'); sf.addColorStop(1, '#0b1424');
+    sf.addColorStop(0, '#264466'); sf.addColorStop(1, '#0f1d33');
     g.fillStyle = sf; g.fillRect(0, GROUND, W, H - GROUND);
+    g.strokeStyle = 'rgba(133, 193, 233, 0.20)'; g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(0, GROUND + 32); g.lineTo(520, GROUND + 32);
+    for (let x = 40; x <= 480; x += 80) { g.moveTo(x, GROUND); g.lineTo(x - 14, H); }
+    g.stroke();
     return;
   }
 
@@ -4215,29 +4878,6 @@ function drawWarriorBackdrop(g, weapon, isPlayer) {
 // renders each selected warrior's historical homeland on its half (zero clip()!).
 let menuBgCanvas = null, menuBgKey = '';
 let menuHalfL = null, menuHalfR = null;
-const slotBgCache = {};
-function ensureSlotBg(weapon, isPlayer, w, h) {
-  const key = weapon + '|' + (isPlayer ? 1 : 0);
-  if (slotBgCache[key]) return slotBgCache[key];
-  const src = document.createElement('canvas');
-  src.width = W; src.height = H;
-  drawWarriorBackdrop(src.getContext('2d'), weapon, isPlayer);
-
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  const sx = isPlayer ? 40 : W - 440;
-  g.drawImage(src, sx, 40, 400, GROUND - 40, 0, 0, w, h);
-  g.fillStyle = 'rgba(5, 10, 22, 0.25)';
-  g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'destination-in';
-  g.fillStyle = '#000';
-  g.beginPath();
-  g.roundRect ? g.roundRect(0, 0, w, h, 10) : g.rect(0, 0, w, h);
-  g.fill();
-  slotBgCache[key] = c;
-  return c;
-}
 function ensureMenuBgCache() {
   const key = player.weapon + '|' + ai.weapon;
   if (menuBgCanvas && menuBgKey === key) return;
@@ -4294,9 +4934,59 @@ function ensureMenuBgCache() {
   g.beginPath(); g.moveTo(splitTop, 0); g.lineTo(splitBot, H); g.stroke();
 }
 
+const menuHalfCache = {};
+function getMenuHalfCanvas(weapon, isPlayer) {
+  const key = weapon + '|' + (isPlayer ? 1 : 0);
+  if (menuHalfCache[key]) return menuHalfCache[key];
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  drawWarriorBackdrop(g, weapon, isPlayer);
+  g.globalCompositeOperation = 'destination-in';
+  g.fillStyle = '#000';
+  const splitTop = W / 2 + 48, splitBot = W / 2 - 64;
+  g.beginPath();
+  if (isPlayer) {
+    g.moveTo(0, 0); g.lineTo(splitTop, 0); g.lineTo(splitBot, H); g.lineTo(0, H);
+  } else {
+    g.moveTo(splitTop, 0); g.lineTo(W, 0); g.lineTo(W, H); g.lineTo(splitBot, H);
+  }
+  g.closePath(); g.fill();
+  menuHalfCache[key] = c;
+  return c;
+}
+
+function drawMenuHalf(fade, curWeapon, isPlayer) {
+  if (fade.t < 1 && fade.from !== fade.to) {
+    const t = fade.t;
+    ctx.drawImage(getMenuHalfCanvas(fade.from, isPlayer), 0, 0);
+    ctx.globalAlpha = t * t * (3 - 2 * t);
+    ctx.drawImage(getMenuHalfCanvas(fade.to, isPlayer), 0, 0);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.drawImage(getMenuHalfCanvas(curWeapon, isPlayer), 0, 0);
+  }
+}
+
 function drawMenuBackground() {
-  ensureMenuBgCache();
-  ctx.drawImage(menuBgCanvas, 0, 0);
+  const mdt = Math.min(0.05, Math.max(0, time - bgLastTime));
+  bgLastTime = time;
+  if (bgFadeL.t < 1) bgFadeL.t = Math.min(1, bgFadeL.t + mdt * 1.15);
+  if (bgFadeR.t < 1) bgFadeR.t = Math.min(1, bgFadeR.t + mdt * 1.15);
+
+  ctx.fillStyle = '#070d1c';
+  ctx.fillRect(0, 0, W, H);
+
+  drawMenuHalf(bgFadeL, player.weapon, true);
+  drawMenuHalf(bgFadeR, ai.weapon, false);
+
+  // Crisp gold horizon line where both warriors stand + diagonal center seam.
+  const splitTop = W / 2 + 48, splitBot = W / 2 - 64;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillRect(0, GROUND, W, 2.5);
+  ctx.strokeStyle = 'rgba(244, 208, 63, 0.45)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(splitTop, 0); ctx.lineTo(splitBot, H); ctx.stroke();
 
   // Subtle drifting ambient motes (cool blue left, warm gold center, crimson right).
   for (let i = 0; i < 18; i++) {
@@ -4315,24 +5005,26 @@ function drawFullMenu() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Side headings directly over the live character slots.
-  ctx.font = getFont(13);
-  ctx.lineWidth = 3;
-  ctx.textAlign = 'left';
-  const p1Head = netOnline() ? 'BLUE · ' + netSideName('blue').toUpperCase()
-    : gameMode === '2p' ? 'BLUE (P1)' : 'YOUR CHARACTER';
-  const p2Head = netOnline() ? 'RED · ' + netSideName('red').toUpperCase()
-    : gameMode === '2p' ? 'RED (P2)' : 'ENEMY CHARACTER';
-  ctx.strokeText(p1Head, 26, 44);
-  ctx.fillStyle = '#7ec8ff';
-  ctx.fillText(p1Head, 26, 44);
-  ctx.textAlign = 'right';
-  ctx.strokeText(p2Head, W - 26, 44);
-  ctx.fillStyle = '#ff7675';
-  ctx.fillText(p2Head, W - 26, 44);
+  // Online: whose fighter is whose, over each side's carousel.
+  if (netOnline()) {
+    ctx.font = getFont(13);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000';
+    ctx.textAlign = 'left';
+    const p1Head = 'BLUE · ' + netSideName('blue').toUpperCase();
+    const p2Head = 'RED · ' + netSideName('red').toUpperCase();
+    ctx.strokeText(p1Head, 26, 44);
+    ctx.fillStyle = '#7ec8ff';
+    ctx.fillText(p1Head, 26, 44);
+    ctx.textAlign = 'right';
+    ctx.strokeText(p2Head, W - 26, 44);
+    ctx.fillStyle = '#ff7675';
+    ctx.fillText(p2Head, W - 26, 44);
+    ctx.textAlign = 'center';
+  }
 
-  // Rounded pill GAMEMODES button centered between the two character rows.
-  const mr = MENU_RECTS[11];
+  // Rounded pill GAMEMODES button centered between the two character selectors.
+  const mr = MENU_RECTS.find(r => r.kind === 'mode');
   const mHover = menuHover && menuHover.kind === 'mode';
   const is2p = gameMode === '2p';
   const mPulse = mHover ? 1.06 : 1;
@@ -4393,74 +5085,156 @@ function drawFullMenu() {
   ctx.fillText(netOnline() ? 'ONLINE · ROOM ' + net.room : is2p ? 'P1 VS P2' : 'P1 VS AI', 0, 9);
   ctx.restore();
 
-  // 3 + 3 clickable LIVE character preview slots (each with its warrior's homeland backdrop!).
-  for (let i = 0; i < 6; i++) {
-    const r = MENU_RECTS[i];
-    const isP = r.kind === 'player';
-    const selected = (isP ? player.weapon : ai.weapon) === r.value;
-    const hovered = menuHover && menuHover.kind === r.kind && menuHover.value === r.value;
+  // Character Carousel Controls: flanking < / > arrow buttons + 3-character rotating ring!
+  const pIdx = Math.max(0, MENU_CHARS.findIndex(c => c.weapon === player.weapon));
+  const aIdx = Math.max(0, MENU_CHARS.findIndex(c => c.weapon === ai.weapon));
+  const pMeta = MENU_CHARS[pIdx], aMeta = MENU_CHARS[aIdx];
 
-    ctx.drawImage(ensureSlotBg(r.value, isP, r.w, r.h), r.x, r.y);
-    ctx.fillStyle = selected
-      ? (isP ? 'rgba(36, 113, 163, 0.28)' : 'rgba(192, 57, 43, 0.28)')
-      : hovered ? 'rgba(255, 255, 255, 0.14)' : 'rgba(10, 16, 30, 0.22)';
-    ctx.strokeStyle = selected ? PALETTE.gold : hovered ? '#fff' : 'rgba(255, 255, 255, 0.34)';
-    ctx.lineWidth = selected ? 3 : 1.5;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(r.x, r.y, r.w, r.h, 10) : ctx.rect(r.x, r.y, r.w, r.h);
-    ctx.fill(); ctx.stroke();
+  if (((carouselTarget[0] % 3) + 3) % 3 !== pIdx) carouselTarget[0] = pIdx;
+  if (((carouselTarget[1] % 3) + 3) % 3 !== aIdx) carouselTarget[1] = aIdx;
+  carouselVisual[0] += (carouselTarget[0] - carouselVisual[0]) * 0.16;
+  carouselVisual[1] += (carouselTarget[1] - carouselVisual[1]) * 0.16;
+  if (menuCardPop[0] > 0.005) menuCardPop[0] *= 0.84; else menuCardPop[0] = 0;
+  if (menuCardPop[1] > 0.005) menuCardPop[1] *= 0.84; else menuCardPop[1] = 0;
 
-    // Live animated mini-character standing inside the slot (desynced per card!).
-    drawPreviewCharacter(r.value, isP, r.x + r.w / 2, r.y + 78, 0.44, i * 1.15);
+  // Draw the 3-character rotating carousel for Blue (left) and Red (right) without per-frame array alloc.
+  for (let side = 0; side < 2; side++) {
+    const isP = side === 0;
+    const cx0 = isP ? 228 : 732;
+    const pop = menuCardPop[side];
+    const activeIdx = isP ? pIdx : aIdx;
 
-    // Character name & quick stat directly under the figure (distinct historical rivals!).
-    const slotTitle = isP ? r.meta.title : r.meta.enemyTitle;
-    ctx.textAlign = 'center';
-    ctx.font = getFont(13);
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-    ctx.strokeText(slotTitle, r.x + r.w / 2, r.y + 88);
-    ctx.fillStyle = selected ? PALETTE.gold : '#fff';
-    ctx.fillText(slotTitle, r.x + r.w / 2, r.y + 88);
-    ctx.font = 'bold 10px Arial';
-    ctx.fillStyle = 'rgba(235,242,250,0.9)';
-    ctx.fillText(r.meta.stat, r.x + r.w / 2, r.y + 99);
+    // Ground spotlight under the center full-size fighter.
+    ctx.fillStyle = isP ? 'rgba(93, 173, 226, 0.24)' : 'rgba(231, 76, 60, 0.24)';
+    ctx.beginPath(); ctx.ellipse(cx0, GROUND + 8, 72, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(cx0, GROUND + 8, 46, 9, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Draw the two smaller flanking characters first (behind), then the center character in front.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < 3; k++) {
+        const isCenter = k === activeIdx;
+        if ((pass === 0 && isCenter) || (pass === 1 && !isCenter)) continue;
+        const rel = ((k - carouselVisual[side]) % 3 + 4.5) % 3 - 1.5;
+        const ang = rel * (Math.PI * 0.56);
+        const depth = Math.cos(ang);
+        const posDepth = depth > 0 ? depth : 0;
+        const px = cx0 + Math.sin(ang) * 160;
+        const py = GROUND - (1 - posDepth) * 6;
+        const sc = 0.48 + posDepth * 0.70 + (isCenter ? pop * 0.08 : 0);
+
+        if (!isCenter) {
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.beginPath(); ctx.ellipse(px, py + 4, 22, 5, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 0.78 + posDepth * 0.22;
+        drawPreviewCharacter(MENU_CHARS[k].weapon, isP, px, py, sc, (isP ? 0.4 : 2.1) + k * 1.1);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
-  // Ground spotlights under the two FULL-SIZE live fighters facing off!
-  ctx.fillStyle = 'rgba(93, 173, 226, 0.22)';
-  ctx.beginPath(); ctx.ellipse(235, GROUND + 8, 72, 14, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(231, 76, 60, 0.22)';
-  ctx.beginPath(); ctx.ellipse(W - 235, GROUND + 8, 72, 14, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(235, GROUND + 8, 46, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(W - 235, GROUND + 8, 46, 9, 0, 0, Math.PI * 2); ctx.fill();
+  // Draw the flanking < and > arrow buttons around each center fighter.
+  for (const r of MENU_RECTS) {
+    if (r.kind !== 'cycle') continue;
+    const isP = r.side === 'player';
+    const hovered = menuHover === r;
+    const accent = isP ? '#7ec8ff' : '#ff7675';
 
-  // FULL-SIZE live animated preview fighters (each with its own idle animation!).
-  drawPreviewCharacter(player.weapon, true, 235, GROUND, 1.18, 0.4);
-  drawPreviewCharacter(ai.weapon, false, W - 235, GROUND, 1.18, 2.1);
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    if (hovered) ctx.scale(1.12, 1.12);
+
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, 11) : ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
+    ctx.fillStyle = hovered ? (isP ? 'rgba(41, 128, 185, 0.90)' : 'rgba(192, 57, 43, 0.90)') : 'rgba(10, 18, 34, 0.72)';
+    if (hovered) { ctx.shadowColor = accent; ctx.shadowBlur = 14; }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = hovered ? '#fff' : accent;
+    ctx.lineWidth = hovered ? 2.6 : 1.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const dx = r.dir < 0 ? 4.5 : -4.5;
+    ctx.moveTo(dx, -8.5); ctx.lineTo(-dx, 0); ctx.lineTo(dx, 8.5);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Full-size fighter nameplates right above their heads.
-  const pMeta = MENU_CHARS.find(c => c.weapon === player.weapon) || MENU_CHARS[0];
-  const aMeta = MENU_CHARS.find(c => c.weapon === ai.weapon) || MENU_CHARS[0];
   ctx.textAlign = 'center';
   ctx.font = getFont(19);
   ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
-  ctx.strokeText(pMeta.title.toUpperCase(), 235, 250);
+  ctx.strokeText(pMeta.title.toUpperCase(), 228, 246);
   ctx.fillStyle = '#7ec8ff';
-  ctx.fillText(pMeta.title.toUpperCase(), 235, 250);
-  ctx.strokeText(aMeta.enemyTitle.toUpperCase(), W - 235, 250);
+  ctx.fillText(pMeta.title.toUpperCase(), 228, 246);
+  ctx.strokeText(aMeta.enemyTitle.toUpperCase(), 732, 246);
   ctx.fillStyle = '#ff7675';
-  ctx.fillText(aMeta.enemyTitle.toUpperCase(), W - 235, 250);
+  ctx.fillText(aMeta.enemyTitle.toUpperCase(), 732, 246);
+  ctx.font = 'bold 11px Arial';
+  ctx.fillStyle = 'rgba(235, 242, 250, 0.92)';
+  ctx.strokeText(pMeta.stat, 228, 266);
+  ctx.fillText(pMeta.stat, 228, 266);
+  ctx.strokeText(aMeta.stat, 732, 266);
+  ctx.fillText(aMeta.stat, 732, 266);
 
-  // Center VS emblem.
-  ctx.font = getFont(48);
-  ctx.lineWidth = 7;
-  ctx.strokeText('VS', W / 2, 254);
-  ctx.fillStyle = '#fff';
-  ctx.fillText('VS', W / 2, 254);
+  // Cool forged-gold VS emblem with crossed swords, battle flare & metallic gradient!
+  const vsPulse = 1 + Math.sin(time * 3.5) * 0.04;
+  ctx.save();
+  ctx.translate(W / 2, 248);
+  ctx.scale(vsPulse, vsPulse);
+
+  // Radial golden battle flare behind emblem.
+  const vsGlow = ctx.createRadialGradient(0, 0, 6, 0, 0, 56);
+  vsGlow.addColorStop(0, 'rgba(255, 224, 102, 0.55)');
+  vsGlow.addColorStop(0.55, 'rgba(231, 76, 60, 0.22)');
+  vsGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = vsGlow;
+  ctx.beginPath(); ctx.arc(0, 0, 56, 0, Math.PI * 2); ctx.fill();
+
+  // Crossed steel blades behind the VS shield.
+  [-0.78, 0.78].forEach(ang => {
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = '#d5dbdb';
+    ctx.beginPath();
+    ctx.moveTo(-4, 24); ctx.lineTo(-3, -36); ctx.lineTo(0, -46); ctx.lineTo(3, -36); ctx.lineTo(4, 24);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#2c3e50'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#f4d03f';
+    ctx.fillRect(-10, 22, 20, 4);
+    ctx.fillStyle = '#5d4037';
+    ctx.fillRect(-2.5, 26, 5, 13);
+    ctx.restore();
+  });
+
+  // Dark octagonal shield crest with gold rim.
+  ctx.fillStyle = 'rgba(12, 18, 34, 0.90)';
+  ctx.beginPath();
+  ctx.moveTo(-26, -22); ctx.lineTo(0, -30); ctx.lineTo(26, -22);
+  ctx.lineTo(30, 6); ctx.lineTo(0, 30); ctx.lineTo(-30, 6);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = PALETTE.gold; ctx.lineWidth = 2.6; ctx.stroke();
+
+  // Metallic gold-gradient VS lettering.
+  const vsGrad = ctx.createLinearGradient(0, -20, 0, 20);
+  vsGrad.addColorStop(0, '#fff9c4');
+  vsGrad.addColorStop(0.5, '#f4d03f');
+  vsGrad.addColorStop(1, '#c87f0a');
+  ctx.textAlign = 'center';
+  ctx.font = getFont(38);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 6;
+  ctx.strokeText('VS', 0, 2);
+  ctx.fillStyle = vsGrad;
+  ctx.fillText('VS', 0, 2);
+  ctx.restore();
 
   // Forged-gold rounded pill START MATCH button with bevel shadow & diagonal light sweep.
-  const sr = MENU_RECTS[6];
+  const sr = MENU_RECTS.find(r => r.kind === 'start');
   const sHover = menuHover && menuHover.kind === 'start';
   const pulse = sHover ? 1.07 : 1 + Math.sin(time * 4) * 0.022;
   const hw = sr.w / 2, hh = sr.h / 2, sRad = hh;
@@ -4550,8 +5324,8 @@ function drawFullMenu() {
     ctx.fillText(p2Line, W / 2, 514);
   } else {
     // Difficulty strip cleanly across the wooden floor + live description.
-    for (let i = 7; i < 11; i++) {
-      const r = MENU_RECTS[i];
+    for (const r of MENU_RECTS) {
+      if (r.kind !== 'diff') continue;
       const selected = enemyDifficulty === r.value;
       const hovered = menuHover && menuHover.kind === 'diff' && menuHover.value === r.value;
       const col = MENU_DIFF_COLORS[r.value];
@@ -4583,72 +5357,260 @@ function drawFullMenu() {
   ctx.restore();
 }
 
+const MAP_RECTS = [
+  { kind: 'map_cycle', dir: -1, x: W / 2 - 204, y: 222, w: 40, h: 52 },
+  { kind: 'map_cycle', dir: 1,  x: W / 2 + 164, y: 222, w: 40, h: 52 },
+  { kind: 'map_fight',          x: W / 2 - 116, y: 444, w: 232, h: 52 },
+  { kind: 'map_back',           x: 22,          y: 20,  w: 42,  h: 42 }
+];
+let mapHover = null;
+const mapBgFade = { from: 'colosseum', to: 'colosseum', t: 1 };
+let mapBgLastTime = 0;
+
+function hitTestMapSelect(mx, my) {
+  for (let i = 0; i < MAP_RECTS.length; i++) {
+    const r = MAP_RECTS[i];
+    if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) return r;
+  }
+  return null;
+}
+
+function openMapSelect() {
+  setGamemodeOpen(false);
+  setSettingsOpen(false);
+  settingsWrap.style.display = 'none';
+  const idx = Math.max(0, ARENA_MAPS.findIndex(m => m.id === currentMap));
+  mapCarouselTarget = idx;
+  mapCarouselVisual = idx;
+  mapBgFade.from = currentMap; mapBgFade.to = currentMap; mapBgFade.t = 1;
+  mapBgLastTime = time;
+  mapHover = null;
+  gameState = 'map_select';
+}
+
+// Back from the map screen to the character menu.
+function closeMapSelect() {
+  gameState = 'setup';
+  settingsWrap.style.display = '';
+}
+
+function drawMapSelect() {
+  const mdt = Math.min(0.05, Math.max(0, time - mapBgLastTime));
+  mapBgLastTime = time;
+  if (mapBgFade.t < 1) mapBgFade.t = Math.min(1, mapBgFade.t + mdt * 1.15);
+
+  // Full-screen background slowly transforming into the selected map + live action!
+  if (mapBgFade.t < 1 && mapBgFade.from !== mapBgFade.to) {
+    const t = mapBgFade.t;
+    ctx.drawImage(ensureMapStatic(mapBgFade.from), 0, 0);
+    ctx.globalAlpha = t * t * (3 - 2 * t);
+    ctx.drawImage(ensureMapStatic(mapBgFade.to), 0, 0);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.drawImage(ensureMapStatic(currentMap), 0, 0);
+  }
+  drawMapDynamic(currentMap, ctx, time);
+  ctx.fillStyle = 'rgba(6, 10, 22, 0.42)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Rotating 3-map carousel: two small maps left/right, active map large in center.
+  const curIdx = Math.max(0, ARENA_MAPS.findIndex(m => m.id === currentMap));
+  if (((mapCarouselTarget % 3) + 3) % 3 !== curIdx) mapCarouselTarget = curIdx;
+  mapCarouselVisual += (mapCarouselTarget - mapCarouselVisual) * 0.16;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k < 3; k++) {
+      const isCenter = k === curIdx;
+      if ((pass === 0 && isCenter) || (pass === 1 && !isCenter)) continue;
+      const rel = ((k - mapCarouselVisual) % 3 + 4.5) % 3 - 1.5;
+      const ang = rel * (Math.PI * 0.56);
+      const depth = Math.cos(ang);
+      const posDepth = depth > 0 ? depth : 0;
+      const cx = W / 2 + Math.sin(ang) * 295;
+      const cy = 248 + (1 - posDepth) * 14;
+      const sc = 0.52 + posDepth * 0.48;
+      const mw = 296 * sc, mh = 176 * sc;
+      const m = ARENA_MAPS[k];
+
+      ctx.save();
+      ctx.globalAlpha = 0.72 + posDepth * 0.28;
+      ctx.translate(cx, cy);
+      if (isCenter) {
+        ctx.shadowColor = 'rgba(244, 208, 63, 0.55)';
+        ctx.shadowBlur = 18;
+      }
+      ctx.fillStyle = '#091020';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-mw / 2, -mh / 2, mw, mh, 14) : ctx.rect(-mw / 2, -mh / 2, mw, mh);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Draw map static preview inside the card frame.
+      ctx.drawImage(ensureMapStatic(m.id), 0, 0, W, H, -mw / 2 + 4, -mh / 2 + 4, mw - 8, mh - 8);
+      ctx.strokeStyle = isCenter ? PALETTE.gold : 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = isCenter ? 3.5 : 2;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-mw / 2, -mh / 2, mw, mh, 14) : ctx.rect(-mw / 2, -mh / 2, mw, mh);
+      ctx.stroke();
+
+      // Map name banner at bottom of card.
+      ctx.fillStyle = 'rgba(8, 12, 24, 0.78)';
+      ctx.fillRect(-mw / 2 + 4, mh / 2 - 34 * sc, mw - 8, 30 * sc);
+      ctx.font = getFont(Math.round(16 * sc));
+      ctx.fillStyle = isCenter ? PALETTE.gold : '#fff';
+      ctx.fillText(m.title, 0, mh / 2 - 19 * sc);
+      ctx.restore();
+    }
+  }
+
+  // Selected map description below center card.
+  const curMeta = ARENA_MAPS[curIdx];
+  ctx.font = 'bold 14px Arial';
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+  ctx.strokeText(curMeta.desc, W / 2, 368);
+  ctx.fillStyle = '#eaf2f8';
+  ctx.fillText(curMeta.desc, W / 2, 368);
+
+  // Flanking < and > arrows + FIGHT! + BACK buttons.
+  for (const r of MAP_RECTS) {
+    const hovered = mapHover === r;
+    if (r.kind === 'map_cycle') {
+      ctx.save();
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      if (hovered) ctx.scale(1.12, 1.12);
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, 12) : ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
+      ctx.fillStyle = hovered ? 'rgba(244, 208, 63, 0.28)' : 'rgba(10, 18, 34, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = hovered ? '#fff' : PALETTE.gold;
+      ctx.lineWidth = hovered ? 2.6 : 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const dx = r.dir < 0 ? 5 : -5;
+      ctx.beginPath(); ctx.moveTo(dx, -9); ctx.lineTo(-dx, 0); ctx.lineTo(dx, 9); ctx.stroke();
+      ctx.restore();
+    } else if (r.kind === 'map_fight') {
+      const hw = r.w / 2, hh = r.h / 2, sRad = hh;
+      ctx.save();
+      ctx.translate(r.x + hw, r.y + hh);
+      ctx.scale(hovered ? 1.07 : 1 + Math.sin(time * 4) * 0.022, hovered ? 1.07 : 1 + Math.sin(time * 4) * 0.022);
+
+      // Bevel drop shadow pill behind.
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw + 3, -hh + 6, r.w, r.h, sRad) : ctx.rect(-hw + 3, -hh + 6, r.w, r.h);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fill();
+
+      // Rich metallic gold-amber gradient.
+      const grad = ctx.createLinearGradient(0, -hh, 0, hh);
+      if (hovered) {
+        grad.addColorStop(0, '#fff9c4'); grad.addColorStop(0.45, '#f9e066'); grad.addColorStop(1, '#e69a12');
+      } else {
+        grad.addColorStop(0, '#fff19a'); grad.addColorStop(0.48, '#f4d03f'); grad.addColorStop(1, '#d18a0c');
+      }
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw, -hh, r.w, r.h, sRad) : ctx.rect(-hw, -hh, r.w, r.h);
+      ctx.shadowColor = hovered ? 'rgba(255, 224, 102, 0.9)' : 'rgba(244, 208, 63, 0.5)';
+      ctx.shadowBlur = hovered ? 18 : 10;
+      ctx.fillStyle = grad; ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Animated glossy diagonal sheen sweeping inside the pill.
+      const sweepPhase = (time * 0.45) % 1;
+      if (sweepPhase < 0.65) {
+        const sx = -hw + 24 + (sweepPhase / 0.65) * (r.w - 72);
+        ctx.beginPath();
+        ctx.moveTo(sx + 8, -hh + 3); ctx.lineTo(sx + 30, -hh + 3);
+        ctx.lineTo(sx + 16, hh - 3); ctx.lineTo(sx - 6, hh - 3);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+        ctx.fill();
+      }
+
+      // Upper specular highlight + forged dark pill border.
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-hw + sRad, -hh + 3); ctx.lineTo(hw - sRad, -hh + 3); ctx.stroke();
+
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-hw, -hh, r.w, r.h, sRad) : ctx.rect(-hw, -hh, r.w, r.h);
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.stroke();
+
+      // Inner diamond accent notches.
+      ctx.fillStyle = '#111';
+      ctx.beginPath(); ctx.moveTo(-hw + 16, 0); ctx.lineTo(-hw + 23, -5); ctx.lineTo(-hw + 30, 0); ctx.lineTo(-hw + 23, 5); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(hw - 16, 0); ctx.lineTo(hw - 23, -5); ctx.lineTo(hw - 30, 0); ctx.lineTo(hw - 23, 5); ctx.closePath(); ctx.fill();
+
+      ctx.font = getFont(23);
+      ctx.strokeStyle = '#fff5b5'; ctx.lineWidth = 1.8;
+      ctx.strokeText('FIGHT!', 0, 1);
+      ctx.fillStyle = '#17202a';
+      ctx.fillText('FIGHT!', 0, 1);
+      ctx.restore();
+    } else if (r.kind === 'map_back') {
+      // Clean white exit icon (doorway + exit arrow).
+      ctx.save();
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      if (hovered) ctx.scale(1.12, 1.12);
+      ctx.beginPath();
+      ctx.arc(0, 0, r.w / 2, 0, Math.PI * 2);
+      ctx.fillStyle = hovered ? 'rgba(255,255,255,0.22)' : 'rgba(10, 18, 34, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = hovered ? '#fff' : 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 2; ctx.stroke();
+      // White exit doorway frame + left exit arrow.
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-2, -8); ctx.lineTo(8, -8); ctx.lineTo(8, 8); ctx.lineTo(-2, 8);
+      ctx.moveTo(3, 0); ctx.lineTo(-9, 0);
+      ctx.moveTo(-5, -4); ctx.lineTo(-9, 0); ctx.lineTo(-5, 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
+
 const BATTLE_CRIES = {
   sword:  { player: 'DEUS VULT!',   enemy: 'FOR SALADIN!' },
   axe:    { player: 'VALHALLA!',    enemy: "ZA RUS'!" },
   dagger: { player: 'KIAI!',        enemy: 'KAKUGO!' }
 };
 
-// Synthesized unique battle-cry audio cue (horn/drum/blade + vocal formant burst).
+// Spoken battle cries via recorded audio (Crusader) & Web Speech API fallback.
+const CRUSADER_CRY_SRC = "data:audio/mpeg;base64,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";
+const crusaderCryAudio = new Audio(CRUSADER_CRY_SRC);
+crusaderCryAudio.preload = 'auto';
+
+// Spoken battle cries: recorded audio for Crusader, Web Speech API fallback for others.
+if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+
 function playBattleCry(weapon, isPlayer) {
-  if (!soundOn || !audioCtx) return;
+  if (!soundOn) return;
+  if (weapon === 'sword' && isPlayer) {
+    try {
+      crusaderCryAudio.currentTime = 0;
+      crusaderCryAudio.play().catch(() => {});
+      return;
+    } catch (e) {}
+  }
+  if (!('speechSynthesis' in window)) return;
   try {
-    const t = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator(), osc2 = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    g.connect(audioCtx.destination);
-    if (weapon === 'sword') {
-      // Crusader brass horn fifth vs Saracen desert minor glide.
-      osc.type = 'sawtooth'; osc2.type = 'triangle';
-      const f0 = isPlayer ? 196 : 220;
-      const f1 = isPlayer ? 294 : 261.6;
-      osc.frequency.setValueAtTime(f0, t);
-      osc.frequency.exponentialRampToValueAtTime(f0 * (isPlayer ? 1.04 : 0.94), t + 0.55);
-      osc2.frequency.setValueAtTime(f1, t);
-      osc2.frequency.exponentialRampToValueAtTime(f1 * (isPlayer ? 1.02 : 1.08), t + 0.55);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.06);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
-      osc.connect(g); osc2.connect(g);
-      osc.start(t); osc2.start(t); osc.stop(t + 0.68); osc2.stop(t + 0.68);
-    } else if (weapon === 'axe') {
-      // Norse deep war-horn vs Rus' booming bronze horn.
-      osc.type = 'sawtooth'; osc2.type = 'square';
-      const base = isPlayer ? 110 : 123.5;
-      osc.frequency.setValueAtTime(base * 0.92, t);
-      osc.frequency.linearRampToValueAtTime(base, t + 0.14);
-      osc.frequency.exponentialRampToValueAtTime(base * 0.85, t + 0.72);
-      osc2.frequency.setValueAtTime(base * 1.5, t);
-      osc2.frequency.exponentialRampToValueAtTime(base * 1.44, t + 0.72);
-      const lp = audioCtx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.setValueAtTime(520, t);
-      osc.connect(lp); osc2.connect(lp); lp.connect(g);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.15, t + 0.08);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.78);
-      osc.start(t); osc2.start(t); osc.stop(t + 0.8); osc2.stop(t + 0.8);
+    const raw = BATTLE_CRIES[weapon] ? (isPlayer ? BATTLE_CRIES[weapon].player : BATTLE_CRIES[weapon].enemy) : 'ATTACK!';
+    const utt = new SpeechSynthesisUtterance(raw.split("'").join(''));
+    utt.volume = 1.0;
+    utt.pitch = 1.0;
+    utt.rate = 1.05;
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+      setTimeout(() => { try { window.speechSynthesis.speak(utt); } catch (e) {} }, 40);
     } else {
-      // Shinobi sharp kiai whip-snap vs Samurai taiko drum + steel ring.
-      osc.type = 'triangle'; osc2.type = 'sine';
-      if (isPlayer) {
-        osc.frequency.setValueAtTime(680, t);
-        osc.frequency.exponentialRampToValueAtTime(240, t + 0.28);
-        osc2.frequency.setValueAtTime(1120, t);
-        osc2.frequency.exponentialRampToValueAtTime(520, t + 0.22);
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(0.12, t + 0.025);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
-      } else {
-        osc.frequency.setValueAtTime(160, t);
-        osc.frequency.exponentialRampToValueAtTime(58, t + 0.32);
-        osc2.frequency.setValueAtTime(880, t);
-        osc2.frequency.exponentialRampToValueAtTime(620, t + 0.45);
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(0.16, t + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.50);
-      }
-      osc.connect(g); osc2.connect(g);
-      osc.start(t); osc2.start(t); osc.stop(t + 0.52); osc2.stop(t + 0.52);
+      window.speechSynthesis.speak(utt);
     }
   } catch (e) {}
 }
@@ -4894,6 +5856,11 @@ function draw() {
     if (shaking) ctx.restore();
     return;
   }
+  if (gameState === 'map_select') {
+    drawMapSelect();
+    if (shaking) ctx.restore();
+    return;
+  }
   if (gameState === 'intro') {
     drawIntro();
     if (shaking) ctx.restore();
@@ -4955,6 +5922,12 @@ function loop(now) {
 
 /* ---------------- CONTROLS ---------------- */
 canvas.addEventListener('pointermove', e => {
+  if (gameState === 'map_select') {
+    const pt = canvasPointFromEvent(e);
+    mapHover = hitTestMapSelect(pt.x, pt.y);
+    canvas.style.cursor = mapHover ? 'pointer' : 'default';
+    return;
+  }
   if (gameState !== 'setup') {
     if (menuHover) { menuHover = null; canvas.style.cursor = 'crosshair'; }
     return;
@@ -4965,7 +5938,8 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerleave', () => {
   menuHover = null;
-  canvas.style.cursor = gameState === 'setup' ? 'default' : 'crosshair';
+  mapHover = null;
+  canvas.style.cursor = (gameState === 'setup' || gameState === 'map_select') ? 'default' : 'crosshair';
 });
 // In setup: click live character slots, difficulty tabs, or START MATCH directly.
 // In combat: left-click attacks.
@@ -4977,13 +5951,39 @@ canvas.addEventListener('pointerdown', e => {
     if (introPhaseTime >= 0.14) advanceIntro();
     return;
   }
+  if (gameState === 'map_select') {
+    const pt = canvasPointFromEvent(e);
+    const hit = hitTestMapSelect(pt.x, pt.y);
+    if (!hit) return;
+    if (hit.kind === 'map_cycle') {
+      const oldMap = currentMap;
+      mapCarouselTarget += hit.dir;
+      const nextIdx = ((mapCarouselTarget % ARENA_MAPS.length) + ARENA_MAPS.length) % ARENA_MAPS.length;
+      currentMap = ARENA_MAPS[nextIdx].id;
+      if (oldMap !== currentMap) {
+        mapBgFade.from = oldMap; mapBgFade.to = currentMap; mapBgFade.t = 0;
+      }
+      playMenuTick();
+    } else if (hit.kind === 'map_fight') {
+      playMenuTick();
+      startMatchIntro();
+    } else if (hit.kind === 'map_back') {
+      playMenuTick();
+      closeMapSelect();
+    }
+    return;
+  }
   if (gameState === 'setup') {
     const pt = canvasPointFromEvent(e);
     const hit = hitTestMenu(pt.x, pt.y);
     if (!hit) return;
-    if (hit.kind === 'ai' && netOnline()) return;     // online: Red is picked by the friend
-    if (hit.kind === 'player' || hit.kind === 'ai') {
-      selectWeapon(hit.kind, hit.value);
+    if (hit.kind === 'cycle' && hit.side === 'ai' && netOnline()) return;   // online: Red is the friend's
+    if (hit.kind === 'cycle') {
+      const s = hit.side === 'player' ? 0 : 1;
+      carouselTarget[s] += hit.dir;
+      const nextIdx = ((carouselTarget[s] % MENU_CHARS.length) + MENU_CHARS.length) % MENU_CHARS.length;
+      menuCardPop[s] = 1;
+      selectWeapon(hit.side, MENU_CHARS[nextIdx].weapon);
       playMenuTick();
     } else if (hit.kind === 'diff') {
       selectDifficulty(hit.value);
@@ -4992,7 +5992,8 @@ canvas.addEventListener('pointerdown', e => {
       playMenuTick();
       setGamemodeOpen(true);
     } else if (hit.kind === 'start') {
-      startMatchIntro();
+      playMenuTick();
+      openMapSelect();
     }
     return;
   }
@@ -5010,8 +6011,31 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
+  if (gameState === 'map_select') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      const oldMap = currentMap;
+      mapCarouselTarget -= 1;
+      const nextIdx = ((mapCarouselTarget % ARENA_MAPS.length) + ARENA_MAPS.length) % ARENA_MAPS.length;
+      currentMap = ARENA_MAPS[nextIdx].id;
+      if (oldMap !== currentMap) { mapBgFade.from = oldMap; mapBgFade.to = currentMap; mapBgFade.t = 0; }
+      playMenuTick(); e.preventDefault();
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      const oldMap = currentMap;
+      mapCarouselTarget += 1;
+      const nextIdx = ((mapCarouselTarget % ARENA_MAPS.length) + ARENA_MAPS.length) % ARENA_MAPS.length;
+      currentMap = ARENA_MAPS[nextIdx].id;
+      if (oldMap !== currentMap) { mapBgFade.from = oldMap; mapBgFade.to = currentMap; mapBgFade.t = 0; }
+      playMenuTick(); e.preventDefault();
+    } else if (e.code === 'Enter' || e.code === 'Space') {
+      playMenuTick(); startMatchIntro(); e.preventDefault();
+    } else if (e.code === 'Escape') {
+      playMenuTick(); closeMapSelect(); e.preventDefault();
+    }
+    return;
+  }
   if (e.code === 'Enter' && gameState === 'setup') {
-    startMatchIntro();
+    playMenuTick();
+    openMapSelect();
     e.preventDefault();
     return;
   }
@@ -5054,6 +6078,7 @@ function setSettingsOpen(open) {
 }
 settingsBtn.addEventListener('click', e => {
   e.stopPropagation();
+  ensureAudio();
   setSettingsOpen(!settingsWrap.classList.contains('open'));
 });
 settingsWrap.addEventListener('pointerdown', e => e.stopPropagation());
@@ -5161,6 +6186,13 @@ function applyWeapon(which, weapon) {
 
 function selectWeapon(which, weapon) {
   if (fighting()) return;        // locked for the entire match
+  const oldW = which === 'player' ? player.weapon : ai.weapon;
+  if (oldW !== weapon) {
+    const fade = which === 'player' ? bgFadeL : bgFadeR;
+    fade.from = oldW;
+    fade.to = weapon;
+    fade.t = 0;
+  }
   applyWeapon(which, weapon);
   WEAPON_BUTTONS[which].forEach(pair =>
     document.getElementById(pair[0]).classList.toggle('selected', pair[1] === weapon));
@@ -5231,7 +6263,8 @@ const NET_ICE_SERVERS = [
 // Functions the host records and the guest replays. Only the outermost call is
 // recorded (endMatch's own particles come with it), so nothing plays twice.
 const NET_REPLAYED = ['playSlash', 'playHit', 'playTing', 'playTun', 'playBattleCry',
-  'spawnParticles', 'floatText', 'startMatchIntro', 'advanceIntro', 'resetMatch', 'endMatch'];
+  'spawnParticles', 'floatText', 'startMatchIntro', 'advanceIntro', 'resetMatch', 'endMatch',
+  'openMapSelect', 'closeMapSelect'];
 NET_REPLAYED.forEach(name => {
   const original = window[name];
   window[name] = function () {
@@ -5269,7 +6302,8 @@ function netSnapshot() {
     gs: gameState, time, shake,
     intro: [introTime, introPhase, introPhaseTime, introCryP, introCryA,
             introBlueFocus, introRedFocus, introCryAgeP, introCryAgeA],
-    fin: finisher
+    fin: finisher,
+    map: [currentMap, mapCarouselTarget, mapBgFade.from, mapBgFade.to, mapBgFade.t]
   };
 }
 // Draw state `b`, blended from the older state `a` by k (0..1) where that looks smoother.
@@ -5293,6 +6327,9 @@ function netApplySnapshot(a, b, k) {
    introBlueFocus, introRedFocus, introCryAgeP, introCryAgeA] = b.intro;
   if (a.intro[1] === b.intro[1]) introPhaseTime = lerp(a.intro[2], b.intro[2]);
   finisher = b.fin;
+  if (b.map) {
+    [currentMap, mapCarouselTarget, mapBgFade.from, mapBgFade.to, mapBgFade.t] = b.map;
+  }
 }
 
 /* ---- the guest's frame: no simulation, just blend the latest snapshots ---- */
@@ -5305,6 +6342,7 @@ function netGuestFrame(dt) {
   const k = b === a ? 1 : clamp((at - a.at) / (b.at - a.at), 0, 1);
   netApplySnapshot(a.s, b.s, k);
   updateEffects(dt);
+  updateMenuMusic(dt);
 }
 
 // Runs every frame on both sides while online: snapshots, ping, time-out.
@@ -5412,10 +6450,17 @@ function netGuestPointer(e) {
     const pt = canvasPointFromEvent(e);
     const hit = hitTestMenu(pt.x, pt.y);
     if (!hit) return;
-    if (hit.kind === 'ai') { netAct('pick', hit.value); playMenuTick(); }
-    else if (hit.kind === 'mode') { playMenuTick(); setGamemodeOpen(true); }
+    if (hit.kind === 'cycle' && hit.side === 'ai') {
+      const n = MENU_CHARS.length;
+      const cur = Math.max(0, MENU_CHARS.findIndex(c => c.weapon === ai.weapon));
+      carouselTarget[1] += hit.dir;              // animate at once; the host confirms the pick
+      menuCardPop[1] = 1;
+      netAct('pick', MENU_CHARS[(((cur + hit.dir) % n) + n) % n].weapon);
+      playMenuTick();
+    } else if (hit.kind === 'mode') { playMenuTick(); setGamemodeOpen(true); }
     return;
   }
+  if (gameState === 'map_select') return;          // the host picks the map
   if (gameState === 'fighting') netAct('attack');
 }
 
@@ -5660,6 +6705,18 @@ function netMatchFinished(winner) {
 // Small connection badge, drawn on top of everything while online.
 function netDrawOverlay() {
   if (!netOnline()) return;
+  if (net.role === 'guest' && gameState === 'map_select') {
+    const msg = net.peerNick + ' is choosing the map…';
+    ctx.save();
+    ctx.font = getFont(16);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    ctx.strokeText(msg, W / 2, H - 22);
+    ctx.fillStyle = '#ff7675';
+    ctx.fillText(msg, W / 2, H - 22);
+    ctx.restore();
+  }
   const txt = '🌐 ' + net.room + (net.pingMs != null ? ' · ' + net.pingMs + ' ms' : '');
   ctx.save();
   ctx.font = 'bold 12px Arial';

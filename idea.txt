@@ -30,10 +30,10 @@ CORE CONCEPT
     Rus': Kievan golden domes, palisade & snow-dusted earth; Shinobi: moonlit
     bamboo & dark shrine stone; Samurai: Mount Fuji, Torii gate & sakura
     petals) extending continuously down through the ground (`0..H`).
-  - 3+3 clickable live-animated character preview slots (top-left for Blue,
-    top-right for Red) — each card displays its own miniature homeland backdrop
-    (`ensureSlotBg()`), real model, unique looping idle animation (`getMenuIdle()`),
-    name, HP & stats.
+  - 3+3 compact, interactive character preview cards (82×86px, top-left for
+    Blue, top-right for Red) — each card displays its miniature homeland
+    backdrop (`ensureSlotBg()`), hover lift/scale + glow + energized idle,
+    click pop + gold ✓ badge, real model, and stats.
   - Two full-size animated fighters facing off center stage with unique idle
     animations (Crusader salute, Saracen shamshir flourish, Norse axe shoulder
     heave, Rus' berdiche guard, Shinobi crouch/flick, Samurai poised iai-stance),
@@ -309,7 +309,8 @@ ONLINE (2 players on 2 computers) — the ONLINE section of the script
   Create room (shows a 4-letter code, e.g. UB49) or type a friend's code + Join.
 - The room creator is the HOST and plays Blue; the friend is the GUEST, Red.
   Both use the normal 1P keys: A/D move, W/Space jump, J or click attack, F block.
-- Each player picks only their own fighter. Only the host can start the match;
+- Each player turns only their own character carousel. Only the host can
+  start the match and picks the map (the guest watches the map screen);
   the guest's "Back to Menu" asks the host to go back.
 - Host-authoritative: the host's browser runs the only real game (an online
   match IS local 2P mode with Red's keys on the other computer). The guest

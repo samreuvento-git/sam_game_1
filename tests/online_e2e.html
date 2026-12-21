@@ -65,6 +65,17 @@ async function run() {
   await sleep(300);
   ok('the guest cannot start the match', h('gameState') === 'setup', h('gameState'));
 
+  // ---- map screen: the host picks, the guest watches ----
+  h('openMapSelect()');
+  ok('guest sees the map screen', await until(() => g('gameState') === 'map_select', 2000), g('gameState'));
+  key(H, 'ArrowRight');
+  const hostMap = h('currentMap');
+  ok('host changes the map', hostMap !== 'colosseum', hostMap);
+  ok('guest sees the same map', await until(() => g('currentMap') === hostMap, 2000), g('currentMap'));
+  key(G, 'Escape');
+  await sleep(300);
+  ok('the guest cannot leave the map screen', h('gameState') === 'map_select', h('gameState'));
+
   // ---- intro and fight ----
   h('startMatchIntro()');
   ok('guest sees the battle-cry intro', await until(() => g('gameState') === 'intro', 2000), g('gameState'));

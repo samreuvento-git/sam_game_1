@@ -25,8 +25,8 @@ python3 tests/online.py --peer    # the same over the real PeerJS/WebRTC connect
 `online.py` serves the project on a local web server and opens
 `online_e2e.html`, which loads the game twice (host + guest) in iframes,
 connects them, and plays a match with real key presses: lobby, fighter picks,
-intro, movement, hits on both sides, KO, winner messages, back to menu, leaving
-(28 checks). Headless Chrome hardly ever paints, so the page drives each copy's
+map screen, intro, movement, hits on both sides, KO, winner messages, back to menu, leaving
+(32 checks). Headless Chrome hardly ever paints, so the page drives each copy's
 `frame()` itself instead of relying on `requestAnimationFrame`.
 
 ## Layout

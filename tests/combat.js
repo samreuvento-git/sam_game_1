@@ -117,7 +117,7 @@ function run() {
   ok('hit on a vulnerable target = 1.5x (20 -> 30)', 100 - ai.hp === 30, 100 - ai.hp);
 
   /* ---------- AI obeys the same weapon attackCooldown rule ---------- */
-  T.fresh('axe');
+  T.fresh('axe', 'axe');                            // fresh() defaults the AI to a sword
   ai.x = 400; player.x = 300; ai.stunTime = 0; ai.blockCooldown = 999;
   ai.attackTimer = 0; ai.attackCooldown = 0;
   update(F);
@@ -127,13 +127,19 @@ function run() {
   /* ---------- the AI actually fights ---------- */
   resetMatch(true);
   player.x = 200; ai.x = 850; ai.stunTime = 0;
-  let swung = false;
+  // The arena wraps at its edges, so distance is the shorter way round. The AI
+  // now backs off to safe spacing after each swing, so judge the closest it
+  // got rather than where it happens to stand on the last frame.
+  const wrapSpan = W + ARENA.wrapMargin * 2;
+  const gap = () => { const d = Math.abs(ai.x - player.x); return Math.min(d, wrapSpan - d); };
+  let swung = false, closest = gap();
   for (let i = 0; i < 420 && gameState === 'fighting'; i++) {
     player.hp = 100; player.ko = false;             // keep the dummy alive
     update(F);
     if (ai.attacking) swung = true;
+    closest = Math.min(closest, gap());
   }
-  ok('AI closes the distance', ai.x - player.x < 300, Math.round(ai.x - player.x));
+  ok('AI closes the distance', closest < 300, Math.round(closest));
   ok('AI attacks you', swung);
 
   /* ---------- regression: AI daggers used to chain forever ---------- */

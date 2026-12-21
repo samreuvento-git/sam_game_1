@@ -74,7 +74,8 @@ def build(suite, game):
 
 def execute(suite, game):
     """Run one suite in headless Chrome, return its raw report text."""
-    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as fh:
+    # Write inside HERE rather than /tmp so Snap-confined Chromium can read it.
+    with tempfile.NamedTemporaryFile("w", suffix=".html", dir=HERE, delete=False) as fh:
         fh.write(build(suite, game))
         path = fh.name
     try:

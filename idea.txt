@@ -20,15 +20,20 @@ Where things live in the code:
 
 CORE CONCEPT
 - A 1v1 duel: you (blue, left) vs the Enemy (red, right) on one strip of ground.
-- Full-screen live canvas menu (NOT a pop-up and NOT HTML buttons) with its own
-  dedicated Midnight Armory background — completely separate from the sunset
-  battleground:
-  - Midnight-blue gradient hall, subtle sapphire/crimson diagonal VS wash,
-    stone pillars, hanging team banners, gold center energy seam, star specks,
-    slate tile floor with gold trim, and drifting ambient motes.
-  - 3+3 clickable live-animated character preview slots (top-left for YOU,
-    top-right for ENEMY) showing each fighter's real model, unique looping
-    idle animation (getMenuIdle()), name, HP & stats.
+- Full-screen live canvas menu (NOT a pop-up and NOT HTML buttons) with
+  dynamic per-warrior historical split backgrounds (`drawWarriorBackdrop()`,
+  cached by `menuBgKey`, masked without `ctx.clip()`) — separate from the
+  sunset battleground:
+  - Left & right halves render each selected warrior's homeland AND matching
+    ground (Crusader: Gothic castle & flagstones; Saracen: desert dunes,
+    minarets & golden sand; Norse: arctic fjord, Aurora Borealis & icy frost;
+    Rus': Kievan golden domes, palisade & snow-dusted earth; Shinobi: moonlit
+    bamboo & dark shrine stone; Samurai: Mount Fuji, Torii gate & sakura
+    petals) extending continuously down through the ground (`0..H`).
+  - 3+3 clickable live-animated character preview slots (top-left for Blue,
+    top-right for Red) — each card displays its own miniature homeland backdrop
+    (`ensureSlotBg()`), real model, unique looping idle animation (`getMenuIdle()`),
+    name, HP & stats.
   - Two full-size animated fighters facing off center stage with unique idle
     animations (Crusader salute, Saracen shamshir flourish, Norse axe shoulder
     heave, Rus' berdiche guard, Shinobi crouch/flick, Samurai poised iai-stance),
@@ -39,12 +44,14 @@ CORE CONCEPT
   - Top-center circular gear button (⚙️) opens a dropdown menu with Controls
     (opens the keybinds modal), Sound toggle, and Restart — clear of both
     corner HP bars and both menu character rows.
-  - Forged-gold angled "START MATCH" plate with animated diagonal light sheen
-    and bevel shadow (also triggered by Enter). ("CHOOSE YOUR FIGHT" banner
-    was removed.)
-  - Bottom strip of 4 angled difficulty tabs (EASY, NORMAL, HARD, MASTER) with
-    a live description underneath showing the scaled Enemy HP for the currently
-    selected Enemy character.
+  - Forged-gold rounded pill "START MATCH" button with animated diagonal
+    light sheen and bevel shadow (also triggered by Enter). ("CHOOSE YOUR
+    FIGHT" banner was removed.)
+  - Top-center forged-gold **GAMEMODES** button opens a large popup (`#gamemodeModal`)
+    with two illustrated cards: **P1 vs AI** (human vs robot icon) and
+    **P1 vs P2** (two friends icon, local 2P versus on one keyboard).
+  - Bottom strip of 4 angled difficulty tabs (EASY, NORMAL, HARD, MASTER) in
+    1P mode, or Blue & Red 2-player control hints in 2P mode.
 - After a match ends (once the KO finisher finishes), pressing "Back to Menu"
   returns to that full-screen menu so you can change characters or difficulty.
 - ONE duel decides the match. No rounds, no best-of-3.
@@ -71,11 +78,14 @@ CORE CONCEPT
   each other on whichever side they are on.
 
 CONTROLS
-- Move   A / D or Left / Right arrow keys.
-- Jump   W or Space.
-- Attack J, or left-click the arena.
-         J ignores key auto-repeat: holding it does not machine-gun.
-- Block  F.
+- **1P vs AI mode:**
+  - Move: `A` / `D` or Left / Right arrow keys.
+  - Jump: `W` or Space.
+  - Attack: `J` or left-click the arena (`J` ignores key auto-repeat).
+  - Block: `F`.
+- **2P vs Friend mode:**
+  - Blue (P1): `A` / `D` move, `W` jump, `F` block, left-click attack.
+  - Red (P2): `J` / `L` move, `I` jump, `;` block, `'` attack.
 - No on-screen gameplay buttons (Retreat / Jump / Advance / Attack / Block
   buttons and bottom keybind strip were removed).
 - Top-center gear button (⚙️) opens a menu with "⌨️ Controls" (opens a popup
@@ -234,8 +244,8 @@ VISUALS & ANIMATIONS
   - Twin Daggers — Sengoku Japan (~1550–1600 AD):
     - Blue (Shinobi): dark indigo tunic, zukin hood & fukumen mask, blue obi
       sash & kyahan ankle wraps, fluttering headband tails.
-      Weapon: twin curved shinobi blades / kunai-style daggers with iron ring
-      pommels.
+      Weapon: twin broad leaf-shaped Kunai daggers (diamond steel leaf blade,
+      central ridge, blue-wrapped grip & large iron ring pommel).
     - Red (Sengoku Samurai): layered crimson lacquered armor (do) with gold
       odoshi lacing & shoulder sode plate, wide crimson sash, dark iron menpo
       half-mask, lacquered kabuto helmet with sweeping gold kuwagata crest

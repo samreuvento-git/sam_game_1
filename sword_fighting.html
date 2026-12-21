@@ -126,6 +126,69 @@
     font-size: 13px; line-height: 1.55; opacity: .92;
   }
 
+  #gamemodeModal {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(5, 10, 22, .76); z-index: 22; padding: 16px;
+  }
+  #gamemodeModal.open { display: flex; }
+  .gamemode-card-wrap {
+    width: min(740px, 94vw);
+    background: linear-gradient(180deg, #16243a, #0e1729);
+    border: 2.5px solid #f4d03f;
+    border-radius: 18px;
+    padding: 26px 30px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, .78);
+  }
+  .gamemode-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .gamemode-head h2 { margin: 0; font-size: 26px; color: #f4d03f; letter-spacing: .6px; }
+  #closeGamemodeBtn {
+    border: none; border-radius: 8px; padding: 8px 16px;
+    background: #2c3e50; color: #fff; font-weight: bold; font-size: 14px; cursor: pointer;
+  }
+  #closeGamemodeBtn:hover { background: #3d566e; }
+  .gamemode-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 18px;
+  }
+  .mode-opt {
+    position: relative;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    gap: 10px; padding: 24px 18px 22px;
+    background: rgba(15, 23, 42, .88);
+    border: 2px solid rgba(255, 255, 255, .18);
+    border-radius: 16px; color: #fff; cursor: pointer;
+    transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease;
+  }
+  .mode-opt:hover {
+    transform: translateY(-3px);
+    border-color: rgba(244, 208, 63, .8);
+    background: rgba(28, 44, 72, .94);
+  }
+  .mode-opt.selected {
+    border-color: #f4d03f;
+    background: rgba(36, 58, 94, .96);
+    box-shadow: 0 0 22px rgba(244, 208, 63, .35);
+  }
+  .mode-art {
+    width: 196px; height: 112px; display: block;
+    filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .45));
+  }
+  .mode-opt strong { font-size: 22px; letter-spacing: .5px; color: #fff; }
+  .mode-opt small { font-size: 13.5px; line-height: 1.45; color: rgba(235, 242, 250, .84); max-width: 260px; }
+  .mode-active-tag {
+    position: absolute; top: 12px; right: 12px;
+    display: none;
+    padding: 3px 10px; border-radius: 999px;
+    background: #f4d03f; color: #17202a;
+    font-size: 11px; font-weight: bold; letter-spacing: .5px;
+  }
+    font-size: 11px; font-weight: bold; letter-spacing: .5px;
+  }
+  .mode-opt.selected .mode-active-tag { display: inline-block; }
+
   /* Full-screen canvas menu handles selection visually; keep DOM nodes hidden
      so keyboard/combat tests calling selectWeapon / startMatchBtn still pass. */
   #menuOverlay { display: none !important; }
@@ -211,11 +274,14 @@
       <button type="button" id="closeKeybindsBtn">Close</button>
     </div>
     <div class="keybind-list">
-      <span><span class="kbd">A</span> / <span class="kbd">←</span></span><span>Move left</span>
-      <span><span class="kbd">D</span> / <span class="kbd">→</span></span><span>Move right</span>
-      <span><span class="kbd">W</span> / <span class="kbd">Space</span></span><span>Jump</span>
-      <span><span class="kbd">J</span> / Left-click</span><span>Attack (holding J will not spam)</span>
-      <span><span class="kbd">F</span></span><span>Block for <b>0.75s</b> (<b>2.0s</b> cooldown)</span>
+      <span><span class="kbd">A</span> / <span class="kbd">D</span> <small>(or ←/→ in 1P)</small></span><span>Blue move left / right</span>
+      <span><span class="kbd">W</span> <small>(or Space in 1P)</small></span><span>Blue jump</span>
+      <span>Left-click <small>(or <span class="kbd">J</span> in 1P)</small></span><span>Blue attack</span>
+      <span><span class="kbd">F</span></span><span>Blue block for <b>0.75s</b> (<b>2.0s</b> cd)</span>
+      <span><span class="kbd">J</span> / <span class="kbd">L</span></span><span>Red (2P) move left / right</span>
+      <span><span class="kbd">I</span></span><span>Red (2P) jump</span>
+      <span><span class="kbd">'</span></span><span>Red (2P) attack</span>
+      <span><span class="kbd">;</span></span><span>Red (2P) block</span>
       <span><span class="kbd">Esc</span></span><span>Close this Controls menu</span>
     </div>
     <div class="keybind-notes">
@@ -223,6 +289,83 @@
       <b>Blocking:</b> Stop a hit to stun the attacker for <b>1.5s</b>. Whiff it and you're vulnerable for <b>1.0s</b> (take <b>1.5×</b> damage).<br>
       <b>Daggers:</b> Stab ① opens the combo and stab ② follows it — miss the window and it resets to ①.<br>
       <b>Weapons:</b> Locked for the whole match; change them before starting or after a KO.
+    </div>
+  </div>
+</div>
+
+<div id="gamemodeModal" role="dialog" aria-modal="true" aria-labelledby="gamemodeTitle">
+  <div class="gamemode-card-wrap">
+    <div class="gamemode-head">
+      <h2 id="gamemodeTitle">⚔️ Choose Gamemode</h2>
+      <button type="button" id="closeGamemodeBtn">Close</button>
+    </div>
+    <div class="gamemode-grid">
+      <button type="button" class="mode-opt selected" data-mode="ai">
+        <span class="mode-active-tag">ACTIVE</span>
+        <svg class="mode-art" viewBox="0 0 200 112" aria-hidden="true">
+          <!-- Human Warrior (Blue) -->
+          <circle cx="52" cy="58" r="38" fill="rgba(52,152,219,0.16)" />
+          <path d="M30 100 C30 76 74 76 74 100 Z" fill="#2471a3" stroke="#7ec8ff" stroke-width="2" />
+          <rect x="44" y="76" width="16" height="24" rx="4" fill="#1b4f72" />
+          <circle cx="52" cy="46" r="18" fill="#f1c27d" stroke="#1b2631" stroke-width="2" />
+          <path d="M33 43 C34 26 70 26 71 43 Z" fill="#2471a3" />
+          <rect x="33" y="39" width="38" height="6" rx="3" fill="#5dade2" />
+          <circle cx="46" cy="48" r="2.2" fill="#111" />
+          <circle cx="58" cy="48" r="2.2" fill="#111" />
+          <path d="M46 55 Q52 59 58 55" fill="none" stroke="#6e2c00" stroke-width="2" stroke-linecap="round" />
+
+          <!-- VS Lightning Badge -->
+          <circle cx="100" cy="56" r="15" fill="#0f172a" stroke="#f4d03f" stroke-width="2.2" />
+          <text x="100" y="61" text-anchor="middle" fill="#f4d03f" font-size="13" font-weight="bold">VS</text>
+
+          <!-- AI Robot (Red/Steel) -->
+          <circle cx="148" cy="58" r="38" fill="rgba(231,76,60,0.16)" />
+          <line x1="148" y1="16" x2="148" y2="27" stroke="#bdc3c7" stroke-width="3" stroke-linecap="round" />
+          <circle cx="148" cy="14" r="4" fill="#ff5252" />
+          <path d="M126 100 C126 77 170 77 170 100 Z" fill="#7b241c" stroke="#ff7675" stroke-width="2" />
+          <circle cx="148" cy="90" r="6" fill="#0f172a" stroke="#f4d03f" stroke-width="2" />
+          <circle cx="148" cy="90" r="2.5" fill="#ff5252" />
+          <rect x="128" y="28" width="40" height="34" rx="8" fill="#5d6d7e" stroke="#aab7b8" stroke-width="2.2" />
+          <rect x="134" y="38" width="28" height="10" rx="4" fill="#111" />
+          <circle cx="142" cy="43" r="3" fill="#ff3b30" />
+          <circle cx="154" cy="43" r="3" fill="#ff3b30" />
+          <line x1="138" y1="54" x2="158" y2="54" stroke="#bdc3c7" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        <strong>P1 vs AI</strong>
+        <small>Solo duel against Enemy AI across 4 difficulty tiers (Easy to Master).</small>
+      </button>
+      <button type="button" class="mode-opt" data-mode="2p">
+        <span class="mode-active-tag">ACTIVE</span>
+        <svg class="mode-art" viewBox="0 0 200 112" aria-hidden="true">
+          <!-- Two Friends Side-by-Side -->
+          <ellipse cx="100" cy="60" rx="72" ry="40" fill="rgba(244,208,63,0.10)" />
+          <!-- Friend 1 (Blue) -->
+          <path d="M40 100 C40 75 84 75 84 100 Z" fill="#2471a3" stroke="#7ec8ff" stroke-width="2" />
+          <circle cx="62" cy="46" r="18" fill="#f1c27d" stroke="#1b2631" stroke-width="2" />
+          <path d="M43 42 C44 26 80 26 81 42 Z" fill="#2471a3" />
+          <rect x="44" y="38" width="36" height="5.5" rx="3" fill="#5dade2" />
+          <circle cx="56" cy="48" r="2.2" fill="#111" />
+          <circle cx="68" cy="48" r="2.2" fill="#111" />
+          <path d="M55 55 Q62 61 69 55" fill="none" stroke="#6e2c00" stroke-width="2.2" stroke-linecap="round" />
+          <!-- Arm-around-shoulder / fist-bump bridge -->
+          <path d="M80 86 Q100 78 120 86" fill="none" stroke="#f4d03f" stroke-width="5" stroke-linecap="round" />
+          <circle cx="100" cy="82" r="6" fill="#f1c27d" stroke="#1b2631" stroke-width="1.5" />
+
+          <!-- Friend 2 (Red) -->
+          <path d="M116 100 C116 75 160 75 160 100 Z" fill="#c0392b" stroke="#ff7675" stroke-width="2" />
+          <circle cx="138" cy="46" r="18" fill="#f1c27d" stroke="#1b2631" stroke-width="2" />
+          <path d="M119 42 C120 26 156 26 157 42 Z" fill="#922b21" />
+          <rect x="120" y="38" width="36" height="5.5" rx="3" fill="#ff7675" />
+          <circle cx="132" cy="48" r="2.2" fill="#111" />
+          <circle cx="144" cy="48" r="2.2" fill="#111" />
+          <path d="M131 55 Q138 61 145 55" fill="none" stroke="#6e2c00" stroke-width="2.2" stroke-linecap="round" />
+
+          <!-- Friendly Sparkle -->
+          <path d="M100 22 L103 29 L110 32 L103 35 L100 42 L97 35 L90 32 L97 29 Z" fill="#f4d03f" />
+        </svg>
+        <strong>P1 vs P2</strong>
+        <small>Play against a friend on one keyboard: Blue (AWDF + Click) vs Red (JIL;').</small>
+      </button>
     </div>
   </div>
 </div>
@@ -406,10 +549,12 @@ function difficultySummary() {
   return d.label + ' (' + enemyMaxHp() + ' HP) — ' + d.desc;
 }
 
-/* Match flow:  setup -> fighting -> over -> setup again.
+/* Match flow:  setup -> intro -> fighting -> over -> setup again.
+   gameMode: 'ai' (1P vs Enemy AI) or '2p' (local 2P vs Friend).
    Weapons can only be picked in setup/over; they are LOCKED for the whole
    match. There are no rounds — a single duel decides the match. */
 let gameState = 'setup';
+let gameMode = 'ai';
 const fighting = () => gameState === 'fighting';
 
 const INTRO_BEAT_DUR = 1.5;   // each warrior holds spotlight 1.5s (or press Space to advance)
@@ -422,10 +567,11 @@ let time = 0, shake = 0, soundOn = true, audioCtx = null;
 let particles = [], texts = [];
 let finisher = null;   // active weapon-specific KO finisher animation
 let last = performance.now();
-let jumpBuffer = 0;
+let jumpBuffer = 0, p2JumpBuffer = 0;
 let aiMove = 0;   // -1 closing in, +1 backing off, 0 holding (drives the status line)
 
 const keys = { left: false, right: false };
+const p2Keys = { left: false, right: false };
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 
@@ -692,9 +838,9 @@ function updateAttack(f, dt, target) {
       f.attacking = false;
       f.critAttack = false;
       f.attackDuration = WEAPONS[f.weapon].attackDuration;
-      if (f === ai) armAISwing(f);
+      if (f === ai && gameMode === 'ai') armAISwing(f);
     }
-  } else if (f === ai) {
+  } else if (f === ai && gameMode === 'ai') {
     // Wait for cooldown before ticking the next-swing rhythm (unless punishing an opening),
     // so the Enemy times deliberate attacks instead of firing frame-1 off cooldown.
     const punish = player.vulnTime > 0 || player.stunTime > 0;
@@ -776,10 +922,10 @@ function aiBeginAttack(f) {
   startDaggerSwing(f, w);
 }
 
-// The AI reacts to your normal attacks by blocking sometimes.
+// The AI reacts to your normal attacks by blocking sometimes (1P mode only).
 // Falling criticals go through — it never reads those.
 function maybeAIBlock(isCrit) {
-  if (isCrit) return;
+  if (isCrit || gameMode === '2p') return;
   if (!ai.grounded || ai.stunTime > 0 || ai.blockTime > 0 || ai.vulnTime > 0 ||
       ai.blockCooldown > 0 || ai.attacking) return;
   if (!inRange(player, ai)) return;
@@ -790,41 +936,44 @@ function maybeAIBlock(isCrit) {
   }
 }
 
-function tryPlayerAttack() {
+function tryFighterAttack(f) {
   if (!fighting() || player.ko || ai.ko) return;
-  if (player.blockTime > 0 || player.stunTime > 0) return;
-  if (player.attacking || player.attackCooldown > 0) return;
+  if (f.blockTime > 0 || f.stunTime > 0) return;
+  if (f.attacking || f.attackCooldown > 0) return;
 
-  const w = WEAPONS[player.weapon];
-  const isCrit = isFalling(player);
+  const w = WEAPONS[f.weapon];
+  const isCrit = isFalling(f);
 
-  if (hasCombo(player)) {
+  if (hasCombo(f)) {
     if (isCrit) {
-      startSwing(player, true);
-      setAttackCooldown(player, critCooldown(w));
-      player.comboWindow = 0;           // a critical hit cancels the combo outright
-      maybeAIBlock(true);
+      startSwing(f, true);
+      setAttackCooldown(f, critCooldown(w));
+      f.comboWindow = 0;           // a critical hit cancels the combo outright
+      if (f === player) maybeAIBlock(true);
       return;
     }
-    startDaggerSwing(player, w);
-    maybeAIBlock(false);
+    startDaggerSwing(f, w);
+    if (f === player) maybeAIBlock(false);
     return;
   }
 
-  startSwing(player, isCrit);
-  setAttackCooldown(player, isCrit ? critCooldown(w) : w.cooldown);
-  maybeAIBlock(isCrit);
+  startSwing(f, isCrit);
+  setAttackCooldown(f, isCrit ? critCooldown(w) : w.cooldown);
+  if (f === player) maybeAIBlock(isCrit);
 }
 
-function tryBlock() {
+function tryFighterBlock(f) {
   if (!fighting() || player.ko || ai.ko) return;
-  if (!player.grounded || player.attacking || player.blockTime > 0 ||
-      player.blockCooldown > 0 || player.vulnTime > 0 || player.stunTime > 0) return;
-  player.blockTime = BLOCK_TIME;
-  player.blockSuccess = false;
+  if (!f.grounded || f.attacking || f.blockTime > 0 ||
+      f.blockCooldown > 0 || f.vulnTime > 0 || f.stunTime > 0) return;
+  f.blockTime = BLOCK_TIME;
+  f.blockSuccess = false;
   ensureAudio();
   playTing();
 }
+
+function tryPlayerAttack() { tryFighterAttack(player); }
+function tryBlock() { tryFighterBlock(player); }
 
 /* ---------------- MATCH FLOW & KO FINISHERS ---------------- */
 const FINISHER_DUR = { sword: 1.85, axe: 1.95, dagger: 2.05 };
@@ -1546,8 +1695,15 @@ function endMatch(winner) {
   gameState = 'over';
   startFinisher(winner);
   spawnParticles(winner.x, FX.y.victory, 40, PALETTE.gold);
-  winnerTitle.textContent = winner.labels.winTitle;
-  winnerText.textContent = winner.labels.winText;
+  if (gameMode === '2p') {
+    const pMeta = MENU_CHARS.find(c => c.weapon === winner.weapon) || MENU_CHARS[0];
+    const sideName = winner.isPlayer ? 'BLUE (P1) ' + pMeta.title : 'RED (P2) ' + pMeta.enemyTitle;
+    winnerTitle.textContent = winner.isPlayer ? '🏆 BLUE (P1) WINS!' : '🏆 RED (P2) WINS!';
+    winnerText.textContent = sideName + ' wins the duel!';
+  } else {
+    winnerTitle.textContent = winner.labels.winTitle;
+    winnerText.textContent = winner.labels.winText;
+  }
   winnerEl.style.display = 'flex';
   winnerEl.classList.add('delay-show');
   setWeaponsLocked(false);          // free to re-pick before the next match
@@ -1577,7 +1733,9 @@ function resetMatch(start) {
     f.comboWindow = 0; f.d2Unlock = 0;
   });
   ai.attackTimer = 1.2; player.attackTimer = 1.0;
-  particles = []; texts = []; shake = 0; jumpBuffer = 0; aiMove = 0;
+  particles = []; texts = []; shake = 0; jumpBuffer = 0; p2JumpBuffer = 0; aiMove = 0;
+  keys.left = false; keys.right = false;
+  p2Keys.left = false; p2Keys.right = false;
   finisher = null;
   winnerEl.style.display = 'none';
   winnerEl.classList.remove('delay-show');
@@ -1679,7 +1837,8 @@ function update(dt) {
 
   decayTimers(dt);
   updatePlayer(dt);
-  updateAI(dt);
+  if (gameMode === '2p') updatePlayer2(dt);
+  else updateAI(dt);
   separateFighters();
   updateFacing();
 
@@ -1718,7 +1877,7 @@ function decayFighterTimers(f, dt) {
     f.stunTime -= dt;
     if (f.stunTime <= 0) {
       f.stunTime = 0;
-      if (f === ai) f.attackTimer = 0.4 + Math.random() * 0.4;   // AI: re-arm its swing
+      if (f === ai && gameMode === 'ai') f.attackTimer = 0.4 + Math.random() * 0.4;   // AI: re-arm its swing
     }
   }
 }
@@ -1728,25 +1887,29 @@ function decayTimers(dt) {
   decayFighterTimers(ai, dt);
 }
 
-// Movement and the buffered jump from keyboard input (wraps across map edges).
-function updatePlayer(dt) {
-  player.moving = false;
-  if (player.blockTime <= 0 && player.stunTime <= 0) {
-    const moveSpeed = PLAYER_SPEED * WEAPONS[player.weapon].speedMult;
-    const speed = player.grounded ? moveSpeed : moveSpeed * 0.85;
-    if (keys.left && !keys.right) { player.x -= speed * dt; player.moving = true; }
-    else if (keys.right && !keys.left) { player.x += speed * dt; player.moving = true; }
+// Shared human movement + buffered jump (used by Player 1 and, in 2P mode, Player 2).
+function updateHumanFighter(f, inp, jBuf, dt) {
+  f.moving = false;
+  if (f.blockTime <= 0 && f.stunTime <= 0) {
+    const moveSpeed = PLAYER_SPEED * WEAPONS[f.weapon].speedMult;
+    const speed = f.grounded ? moveSpeed : moveSpeed * 0.85;
+    if (inp.left && !inp.right) { f.x -= speed * dt; f.moving = true; }
+    else if (inp.right && !inp.left) { f.x += speed * dt; f.moving = true; }
   }
-  player.x = wrapX(player.x);
-  if (player.moving && player.grounded) player.walkPhase += dt * WALK_RATE;
+  f.x = wrapX(f.x);
+  if (f.moving && f.grounded) f.walkPhase += dt * WALK_RATE;
 
-  if (jumpBuffer > 0) jumpBuffer -= dt;
-  if (jumpBuffer > 0 && player.grounded && player.blockTime <= 0 && player.stunTime <= 0) {
-    requestJump(player);
-    jumpBuffer = 0;
+  if (jBuf > 0) jBuf -= dt;
+  if (jBuf > 0 && f.grounded && f.blockTime <= 0 && f.stunTime <= 0) {
+    requestJump(f);
+    jBuf = 0;
   }
-  updateBody(player, dt);
+  updateBody(f, dt);
+  return jBuf;
 }
+
+function updatePlayer(dt) { jumpBuffer = updateHumanFighter(player, keys, jumpBuffer, dt); }
+function updatePlayer2(dt) { p2JumpBuffer = updateHumanFighter(ai, p2Keys, p2JumpBuffer, dt); }
 
 // Everything the Enemy decides this frame: hop, space around cooldowns, bait
 // player swings/blocks, hold ground, step back, or wrap off edges to flank.
@@ -1769,7 +1932,7 @@ function updateAI(dt) {
     const dist = useWrap ? wrapDist : directDist;
 
     const ideal = fighterReach(ai) - 25;                 // just inside its own reach
-    const safeDist = Math.min(340, Math.max(ideal + 24, fighterReach(player) + 18));
+    const safeDist = Math.min(fighterReach(ai) + 8, Math.max(ideal + 20, fighterReach(player) + 12));
     const punish = player.vulnTime > 0 || player.stunTime > 0;
     const comboReady = hasCombo(ai) && ai.comboWindow > 0 && ai.attackCooldown <= 0.35;
     const cooling = ai.attackCooldown > 0.25 && !comboReady;
@@ -1828,6 +1991,9 @@ function updateAI(dt) {
           ai.aiMode = 'flank';
           ai.patrolDir = ai.x < W / 2 ? -1 : 1;
           ai.aiModeTimer = 0.60 + Math.random() * 0.25;
+        } else if (dist > fighterReach(ai) - 8) {
+          ai.aiMode = 'approach';
+          ai.aiModeTimer = 0.25 + Math.random() * 0.25;
         } else if (dist < MIN_DIST + 30) {
           ai.aiMode = 'retreat';
           ai.aiModeTimer = 0.35 + Math.random() * 0.40;
@@ -2821,70 +2987,83 @@ function drawBlade(pose, L, guardColor, gripLen, isSaracen) {
   ctx.beginPath(); ctx.arc(pomX, pomY, 3.2, 0, Math.PI * 2); ctx.fill();
 }
 
-// Shinobi curved kunai/kaiken (blue) vs Samurai curved wakizashi/tanto (red).
+// Shinobi broad leaf-blade Kunai (blue) vs Samurai curved Tanto w/ gold tsuba (red).
 function drawRoundedDagger(pose, L, guardColor, gripLen, isSamurai) {
   const ax = Math.cos(pose.a), ay = Math.sin(pose.a);
   const px = Math.cos(pose.a + Math.PI / 2), py = Math.sin(pose.a + Math.PI / 2);
   const tipX = pose.hx + ax * L;
   const tipY = pose.hy + ay * L;
-  const midX = pose.hx + ax * (L * 0.55) + px * (isSamurai ? 6 : 8);
-  const midY = pose.hy + ay * (L * 0.55) + py * (isSamurai ? 6 : 8);
 
   if (isSamurai) {
-    // Sengoku curved Wakizashi / Tanto: steel blade with pale hamon edge, round gold tsuba & crimson tsuka.
-    ctx.strokeStyle = PALETTE.steelLight; ctx.lineWidth = 5;
+    // Sengoku Tanto: slim single-edged curved blade, bright hamon, round gold tsuba & crimson tsuka.
+    const midX = pose.hx + ax * (L * 0.56) + px * 6.5;
+    const midY = pose.hy + ay * (L * 0.56) + py * 6.5;
+    ctx.strokeStyle = PALETTE.steelLight; ctx.lineWidth = 4.6;
     ctx.beginPath(); ctx.moveTo(pose.hx, pose.hy); ctx.quadraticCurveTo(midX, midY, tipX, tipY); ctx.stroke();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(pose.hx + ax * 4, pose.hy + ay * 4);
-    ctx.quadraticCurveTo(midX + px * 1.5, midY + py * 1.5, tipX, tipY); ctx.stroke();
+    ctx.quadraticCurveTo(midX + px * 1.4, midY + py * 1.4, tipX, tipY); ctx.stroke();
     // Gold round disc tsuba guard.
     const gx = pose.hx + ax * 5, gy = pose.hy + ay * 5;
-    ctx.fillStyle = PALETTE.gold; ctx.strokeStyle = '#7d6608'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.ellipse(gx, gy, 3.2, 6.2, pose.a, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = PALETTE.gold; ctx.strokeStyle = '#7d6608'; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.ellipse(gx, gy, 3.4, 6.8, pose.a, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     // Crimson diamond-wrapped tsuka hilt + gold kashira cap.
     const pomX = pose.hx - ax * (gripLen + 2), pomY = pose.hy - ay * (gripLen + 2);
     ctx.strokeStyle = '#922b21'; ctx.lineWidth = 4.2;
     ctx.beginPath(); ctx.moveTo(pose.hx, pose.hy); ctx.lineTo(pomX, pomY); ctx.stroke();
     ctx.fillStyle = PALETTE.gold;
-    ctx.beginPath(); ctx.arc(pomX, pomY, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(pomX, pomY, 2.5, 0, Math.PI * 2); ctx.fill();
     return;
   }
 
-  // Shinobi curved dagger / kunai-blade with dark wrap handle & iron ring pommel.
-  ctx.strokeStyle = PALETTE.steelLight; ctx.lineWidth = 5;
+  // Shinobi Leaf Kunai: broad double-edged diamond leaf blade, central ridge & big iron ring pommel.
+  const baseX = pose.hx + ax * 4, baseY = pose.hy + ay * 4;
+  const wideX = pose.hx + ax * (L * 0.42), wideY = pose.hy + ay * (L * 0.42);
+  ctx.fillStyle = PALETTE.steelLight; ctx.strokeStyle = '#7f8c8d'; ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(pose.hx, pose.hy);
-  ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-  ctx.stroke();
+  ctx.moveTo(baseX, baseY);
+  ctx.quadraticCurveTo(wideX + px * 6.8, wideY + py * 6.8, tipX, tipY);
+  ctx.quadraticCurveTo(wideX - px * 6.8, wideY - py * 6.8, baseX, baseY);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // Full-length steel spine + subtle ridge highlight.
+  ctx.strokeStyle = PALETTE.steelLight; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(pose.hx, pose.hy); ctx.lineTo(tipX, tipY); ctx.stroke();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(baseX + ax * 2, baseY + ay * 2); ctx.lineTo(tipX - ax * 3, tipY - ay * 3); ctx.stroke();
 
-  const gx = pose.hx + ax * 5, gy = pose.hy + ay * 5;
-  ctx.strokeStyle = guardColor; ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(gx + px * 7, gy + py * 7);
-  ctx.lineTo(gx - px * 7, gy - py * 7);
-  ctx.stroke();
+  // Walnut grip + blue cloth wrap + big iron ring pommel.
   const pomX = pose.hx - ax * gripLen, pomY = pose.hy - ay * gripLen;
-  ctx.strokeStyle = PALETTE.walnut; ctx.lineWidth = 4;
+  ctx.strokeStyle = PALETTE.walnut; ctx.lineWidth = 4.2;
   ctx.beginPath(); ctx.moveTo(pose.hx, pose.hy); ctx.lineTo(pomX, pomY); ctx.stroke();
-  // Classic iron ring pommel.
-  ctx.strokeStyle = '#7f8c8d'; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(pomX - ax * 2.5, pomY - ay * 2.5, 2.6, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#2471a3'; ctx.lineWidth = 4.2;
+  ctx.beginPath(); ctx.moveTo(pose.hx - ax * 2, pose.hy - ay * 2); ctx.lineTo(pose.hx - ax * 6, pose.hy - ay * 6); ctx.stroke();
+  ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(pomX - ax * 3.8, pomY - ay * 3.8, 3.6, 0, Math.PI * 2); ctx.stroke();
 }
 
-// The off-hand rounded dagger, hanging low. A dagger — not a shield.
+// The off-hand dagger, hanging low (leaf kunai for Shinobi vs curved tanto for Samurai).
 function drawIdleSecondDagger(isSamurai) {
-  ctx.strokeStyle = PALETTE.steelPale; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-22, -84); ctx.quadraticCurveTo(-11, -80, -8, -68); ctx.stroke();
   if (isSamurai) {
+    ctx.strokeStyle = PALETTE.steelPale; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-22, -84); ctx.quadraticCurveTo(-11, -80, -8, -68); ctx.stroke();
     ctx.fillStyle = PALETTE.gold;
-    ctx.beginPath(); ctx.arc(-20, -82, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-20, -82, 3.2, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#922b21'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(-22, -84); ctx.lineTo(-30, -93); ctx.stroke();
   } else {
-    ctx.strokeStyle = PALETTE.walnut; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(-22, -84); ctx.lineTo(-30, -93); ctx.stroke();
-    ctx.strokeStyle = '#7f8c8d'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.arc(-32, -95, 2.2, 0, Math.PI * 2); ctx.stroke();
+    // Broad leaf kunai pointing down-right behind Shinobi + blue wrap & iron ring.
+    ctx.fillStyle = PALETTE.steelPale; ctx.strokeStyle = '#7f8c8d'; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-22, -84);
+    ctx.quadraticCurveTo(-11, -84, -8, -68);
+    ctx.quadraticCurveTo(-20, -73, -22, -84);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#2471a3'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-22, -84); ctx.lineTo(-29, -92); ctx.stroke();
+    ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(-32, -95, 3.2, 0, Math.PI * 2); ctx.stroke();
   }
 }
 
@@ -3149,16 +3328,11 @@ function drawFighterBody(f, c) {
   ctx.beginPath(); ctx.moveTo(7, -112); ctx.lineTo(pose.hx, pose.hy); ctx.stroke();
   drawWeapon(f, pose);
 
-  // Two-handed axe grip: the back arm holds the haft without stretching.
+  // Two-handed axe grip: back hand stays locked at a steady lower grip point (-10px)
+  // along the haft so it never snaps or teleports across angles.
   if (f.weapon === 'axe' && f.blockTime <= 0) {
     const ax = Math.cos(pose.a), ay = Math.sin(pose.a);
-    // Pick the closer grip point on the haft (+16 above hand, or -12 near butt end).
-    const p1x = pose.hx + ax * 16, p1y = pose.hy + ay * 16;
-    const p2x = pose.hx - ax * 12, p2y = pose.hy - ay * 12;
-    const d1 = Math.hypot(p1x + 5, p1y + 112);
-    const d2 = Math.hypot(p2x + 5, p2y + 112);
-    const gx2 = d1 <= d2 ? p1x : p2x;
-    const gy2 = d1 <= d2 ? p1y : p2y;
+    const gx2 = pose.hx - ax * 10, gy2 = pose.hy - ay * 10;
     ctx.strokeStyle = c.dark; ctx.lineWidth = 8;
     ctx.beginPath(); ctx.moveTo(-5, -112); ctx.lineTo(gx2, gy2); ctx.stroke();
     ctx.fillStyle = PALETTE.skin;
@@ -3505,7 +3679,9 @@ function drawCornerHPBar(f, side) {
   const y = CORNER_HP.padY, h = CORNER_HP.h, w = CORNER_HP.w;
   const slant = h;   // dx === dy => exact 45-degree slanted edge
   const frac = clamp(f.hp / f.maxHp, 0, 1);
-  const label = (side === 'left' ? 'YOU' : 'ENEMY · ' + getDiff().label.toUpperCase());
+  const label = side === 'left'
+    ? (gameMode === '2p' ? 'P1 BLUE' : 'YOU')
+    : (gameMode === '2p' ? 'P2 RED' : 'ENEMY · ' + getDiff().label.toUpperCase());
   const hpText = Math.ceil(f.hp) + ' / ' + f.maxHp + ' HP';
 
   ctx.save();
@@ -3639,6 +3815,8 @@ function menuSlotRects() {
     rects.push({ kind: 'diff', value: MENU_DIFF_ORDER[i],
                  x: dx0 + i * (dw + dgap), y: 472, w: dw, h: dh });
   }
+  // Gamemodes toggle button centered between the two character slot rows (below gear).
+  rects.push({ kind: 'mode', value: 'toggle', x: W / 2 - 114, y: 66, w: 228, h: 36 });
   return rects;
 }
 const MENU_RECTS = menuSlotRects();
@@ -3646,6 +3824,7 @@ const MENU_RECTS = menuSlotRects();
 function hitTestMenu(mx, my) {
   for (let i = 0; i < MENU_RECTS.length; i++) {
     const r = MENU_RECTS[i];
+    if (r.kind === 'diff' && gameMode === '2p') continue;
     if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) return r;
   }
   return null;
@@ -3687,79 +3866,342 @@ function drawPreviewCharacter(weapon, isPlayer, cx, feetY, scale, phaseOffset) {
   ctx.restore();
 }
 
-// Dedicated cached Midnight Armory background for the full-screen menu
-// (completely separate from the sunset battleground!).
-let menuBgCanvas = null;
-function ensureMenuBgCache() {
-  if (menuBgCanvas) return;
-  menuBgCanvas = document.createElement('canvas');
-  menuBgCanvas.width = W; menuBgCanvas.height = H;
-  const g = menuBgCanvas.getContext('2d', { alpha: false });
+// Draws a faction-specific historical backdrop onto offscreen context `g` (width W, height GROUND).
+function drawWarriorBackdrop(g, weapon, isPlayer) {
+  const sky = g.createLinearGradient(0, 0, 0, GROUND);
 
-  // Deep midnight gradient base.
-  const base = g.createLinearGradient(0, 0, 0, H);
-  base.addColorStop(0, '#070d1c');
-  base.addColorStop(0.55, '#111d38');
-  base.addColorStop(0.85, '#1a2744');
-  base.addColorStop(1, '#0c1220');
-  g.fillStyle = base; g.fillRect(0, 0, W, H);
-
-  // Subtle diagonal split VS team wash (sapphire left vs crimson right).
-  const splitTop = W / 2 + 48, splitBot = W / 2 - 48;
-  g.beginPath();
-  g.moveTo(0, 0); g.lineTo(splitTop, 0); g.lineTo(splitBot, GROUND); g.lineTo(0, GROUND);
-  g.closePath();
-  const blueGlow = g.createRadialGradient(235, 310, 20, 235, 310, 320);
-  blueGlow.addColorStop(0, 'rgba(52, 152, 219, 0.34)');
-  blueGlow.addColorStop(1, 'rgba(21, 67, 96, 0.04)');
-  g.fillStyle = blueGlow; g.fill();
-
-  g.beginPath();
-  g.moveTo(splitTop, 0); g.lineTo(W, 0); g.lineTo(W, GROUND); g.lineTo(splitBot, GROUND);
-  g.closePath();
-  const redGlow = g.createRadialGradient(W - 235, 310, 20, W - 235, 310, 320);
-  redGlow.addColorStop(0, 'rgba(231, 76, 60, 0.34)');
-  redGlow.addColorStop(1, 'rgba(123, 36, 28, 0.04)');
-  g.fillStyle = redGlow; g.fill();
-
-  // Subtle Gothic armory stone pillars & banners framing the hall.
-  g.fillStyle = 'rgba(7, 12, 24, 0.65)';
-  [0, 125, W - 155, W - 30].forEach((px, idx) => {
-    const pw = (idx === 0 || idx === 3) ? 30 : 22;
-    g.fillRect(px, 0, pw, GROUND);
-  });
-  // Hanging team banners on inner pillars.
-  g.fillStyle = 'rgba(36, 113, 163, 0.45)';
-  g.beginPath(); g.moveTo(116, 175); g.lineTo(156, 175); g.lineTo(156, 275); g.lineTo(136, 298); g.lineTo(116, 275); g.closePath(); g.fill();
-  g.fillStyle = 'rgba(192, 57, 43, 0.45)';
-  g.beginPath(); g.moveTo(W - 164, 175); g.lineTo(W - 124, 175); g.lineTo(W - 124, 275); g.lineTo(W - 144, 298); g.lineTo(W - 164, 275); g.closePath(); g.fill();
-
-  // Center diagonal energy seam separating blue & red halves.
-  g.strokeStyle = 'rgba(244, 208, 63, 0.32)';
-  g.lineWidth = 2;
-  g.beginPath(); g.moveTo(splitTop, 0); g.lineTo(splitBot, GROUND); g.stroke();
-
-  // Crisp subtle stars / speck texture in upper hall.
-  g.fillStyle = 'rgba(255, 255, 255, 0.25)';
-  for (let i = 0; i < 36; i++) {
-    const sx = ((i * 197 + 41) % W);
-    const sy = ((i * 89 + 23) % 240);
-    const sr = (i % 3 === 0) ? 1.5 : 1;
-    g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+  if (weapon === 'sword' && isPlayer) {
+    // 1) CRUSADER (Left) — Gothic Fortress & Stained-Glass Cathedral Arch
+    sky.addColorStop(0, '#0a1c3f');
+    sky.addColorStop(0.58, '#1a417a');
+    sky.addColorStop(1, '#2b6cb0');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    const rg = g.createRadialGradient(235, 225, 16, 235, 225, 195);
+    rg.addColorStop(0, 'rgba(133, 193, 233, 0.50)');
+    rg.addColorStop(1, 'rgba(21, 67, 96, 0)');
+    g.fillStyle = rg; g.fillRect(0, 0, W / 2 + 70, GROUND);
+    // Castle battlements & keep towers with stone rim highlight.
+    g.fillStyle = '#091529';
+    g.fillRect(0, 260, 190, GROUND - 260);
+    g.fillRect(280, 290, 195, GROUND - 290);
+    g.fillRect(45, 165, 86, GROUND - 165);
+    for (let x = 0; x < 480; x += 26) g.fillRect(x, (x < 190 ? 246 : 276), 14, 16);
+    // Warm lit arrow-slit windows & Gothic stained-glass arch.
+    g.fillStyle = 'rgba(244, 208, 63, 0.65)';
+    g.fillRect(72, 265, 6, 18); g.fillRect(98, 265, 6, 18);
+    g.strokeStyle = 'rgba(174, 214, 241, 0.48)'; g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(175, GROUND); g.lineTo(175, 245);
+    g.quadraticCurveTo(235, 165, 295, 245); g.lineTo(295, GROUND);
+    g.stroke();
+    g.beginPath(); g.arc(88, 225, 22, 0, Math.PI * 2); g.stroke();
+    // Crusader banner.
+    g.fillStyle = 'rgba(41, 128, 185, 0.72)';
+    g.beginPath(); g.moveTo(132, 190); g.lineTo(164, 190); g.lineTo(164, 278); g.lineTo(148, 296); g.lineTo(132, 278); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(244, 208, 63, 0.85)';
+    g.fillRect(146, 204, 4, 58); g.fillRect(137, 222, 22, 4);
+    // Castle flagstone ground.
+    const gf = g.createLinearGradient(0, GROUND, 0, H);
+    gf.addColorStop(0, '#2c3e55'); gf.addColorStop(1, '#141e2e');
+    g.fillStyle = gf; g.fillRect(0, GROUND, W, H - GROUND);
+    g.strokeStyle = 'rgba(174, 214, 241, 0.14)'; g.lineWidth = 1.5;
+    g.beginPath();
+    for (let x = 0; x <= 520; x += 65) { g.moveTo(x, GROUND); g.lineTo(x - 16, H); }
+    g.moveTo(0, GROUND + 36); g.lineTo(520, GROUND + 36);
+    g.stroke();
+    return;
   }
 
-  // Polished dark slate stone floor with subtle tile seams & gold trim.
-  const floor = g.createLinearGradient(0, GROUND, 0, H);
-  floor.addColorStop(0, '#243044');
-  floor.addColorStop(0.25, '#192233');
-  floor.addColorStop(1, '#0d1320');
-  g.fillStyle = floor; g.fillRect(0, GROUND, W, H - GROUND);
-  g.fillStyle = PALETTE.gold; g.fillRect(0, GROUND, W, 2.5);
-  g.strokeStyle = 'rgba(255, 255, 255, 0.06)'; g.lineWidth = 1.5;
+  if (weapon === 'sword' && !isPlayer) {
+    // 2) SARACEN (Right) — Desert Dunes, Oasis Palms, Crescent Moon & Minaret Skyline
+    // Landmarks framed on BOTH sides of the fighter (x=500..665 and x=790..950) so nothing is hidden!
+    sky.addColorStop(0, '#230b1a');
+    sky.addColorStop(0.55, '#641e22');
+    sky.addColorStop(1, '#c0522a');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    const sg = g.createRadialGradient(730, 260, 25, 730, 260, 240);
+    sg.addColorStop(0, 'rgba(245, 176, 65, 0.48)');
+    sg.addColorStop(1, 'rgba(123, 36, 28, 0)');
+    g.fillStyle = sg; g.fillRect(W / 2 - 70, 0, W / 2 + 70, GROUND);
+
+    // Mosque & tall Minaret clearly visible to the LEFT of the Saracen fighter (x=505..660).
+    g.fillStyle = '#220b12';
+    g.fillRect(515, 290, 125, GROUND - 290);
+    g.beginPath(); g.arc(578, 290, 40, Math.PI, 0); g.fill();
+    g.strokeStyle = 'rgba(244, 208, 63, 0.65)'; g.lineWidth = 2;
+    g.beginPath(); g.arc(578, 290, 40, Math.PI, 0); g.stroke();
+    g.fillStyle = '#220b12';
+    g.fillRect(634, 205, 22, GROUND - 205); // tall minaret
+    g.beginPath(); g.moveTo(631, 205); g.lineTo(645, 170); g.lineTo(659, 205); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(244, 208, 63, 0.65)';
+    g.fillRect(560, 315, 8, 22); g.fillRect(588, 315, 8, 22);
+
+    // Glowing Crescent Moon + Oasis Palm Trees to the RIGHT of the fighter (x=815..945).
+    g.fillStyle = '#fef5e7';
+    g.beginPath(); g.arc(885, 205, 22, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#4c171f';
+    g.beginPath(); g.arc(894, 199, 19.5, 0, Math.PI * 2); g.fill();
+    // Palm silhouettes.
+    g.strokeStyle = '#1f090f'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(860, GROUND); g.quadraticCurveTo(850, 360, 868, 290); g.stroke();
+    g.lineWidth = 3.5;
+    [[-26, -10], [-22, 6], [24, -12], [22, 6], [0, -18]].forEach(([dx, dy]) => {
+      g.beginPath(); g.moveTo(868, 290); g.quadraticCurveTo(868 + dx * 0.6, 282 + dy * 0.4, 868 + dx, 294 + dy); g.stroke();
+    });
+
+    // Sweeping desert sand dunes across the entire right foreground.
+    g.fillStyle = '#3b1414';
+    g.beginPath();
+    g.moveTo(430, GROUND); g.quadraticCurveTo(610, 365, 760, 398);
+    g.quadraticCurveTo(865, 362, W, 388); g.lineTo(W, GROUND); g.closePath(); g.fill();
+    // Warm golden desert sand ground.
+    const sf = g.createLinearGradient(0, GROUND, 0, H);
+    sf.addColorStop(0, '#9c6428'); sf.addColorStop(1, '#4a2c11');
+    g.fillStyle = sf; g.fillRect(0, GROUND, W, H - GROUND);
+    g.strokeStyle = 'rgba(245, 203, 128, 0.22)'; g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(430, GROUND + 28); g.quadraticCurveTo(650, GROUND + 18, W, GROUND + 32);
+    g.moveTo(430, GROUND + 58); g.quadraticCurveTo(720, GROUND + 48, W, GROUND + 62);
+    g.stroke();
+    return;
+  }
+
+  if (weapon === 'axe' && isPlayer) {
+    // 3) NORSE (Left) — Arctic Fjord, Aurora Borealis & Viking Longship
+    sky.addColorStop(0, '#041224');
+    sky.addColorStop(0.55, '#0d2e4a');
+    sky.addColorStop(1, '#1a4a6e');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    // Bright shimmering Aurora Borealis ribbons.
+    const aur = g.createLinearGradient(20, 80, 440, 220);
+    aur.addColorStop(0, 'rgba(46, 204, 113, 0.12)');
+    aur.addColorStop(0.5, 'rgba(52, 231, 168, 0.48)');
+    aur.addColorStop(1, 'rgba(93, 173, 226, 0.18)');
+    g.fillStyle = aur;
+    g.beginPath();
+    g.moveTo(0, 175); g.quadraticCurveTo(130, 75, 260, 152);
+    g.quadraticCurveTo(380, 212, 490, 115); g.lineTo(490, 205);
+    g.quadraticCurveTo(360, 275, 235, 210); g.quadraticCurveTo(110, 155, 0, 235);
+    g.closePath(); g.fill();
+    // Jagged snow-capped fjord peaks.
+    g.fillStyle = '#091524';
+    g.beginPath();
+    g.moveTo(0, GROUND); g.lineTo(0, 285); g.lineTo(90, 205); g.lineTo(175, 295);
+    g.lineTo(275, 220); g.lineTo(375, 315); g.lineTo(485, 260); g.lineTo(485, GROUND);
+    g.closePath(); g.fill();
+    // Fjord water & Drakkar longship silhouette.
+    g.fillStyle = '#06111e'; g.fillRect(0, 388, W / 2 + 60, GROUND - 388);
+    g.fillStyle = '#0d1929';
+    g.beginPath();
+    g.moveTo(85, 390); g.quadraticCurveTo(145, 405, 215, 390);
+    g.lineTo(205, 376); g.quadraticCurveTo(145, 388, 95, 376); g.closePath(); g.fill();
+    g.fillRect(148, 310, 4, 72);
+    g.fillStyle = 'rgba(52, 152, 219, 0.70)';
+    g.beginPath(); g.moveTo(122, 322); g.quadraticCurveTo(152, 336, 180, 322);
+    g.lineTo(178, 360); g.quadraticCurveTo(152, 368, 124, 360); g.closePath(); g.fill();
+    // Frosty snow & ice ground.
+    const nf = g.createLinearGradient(0, GROUND, 0, H);
+    nf.addColorStop(0, '#5c7f99'); nf.addColorStop(0.35, '#2b4760'); nf.addColorStop(1, '#122233');
+    g.fillStyle = nf; g.fillRect(0, GROUND, W, H - GROUND);
+    return;
+  }
+
+  if (weapon === 'axe' && !isPlayer) {
+    // 4) RUS' (Right) — Kievan Golden-Domed Cathedral (left) & Timber Watchtower (right)
+    sky.addColorStop(0, '#180c18');
+    sky.addColorStop(0.55, '#421922');
+    sky.addColorStop(1, '#752c31');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    const rg = g.createRadialGradient(725, 250, 20, 725, 250, 220);
+    rg.addColorStop(0, 'rgba(231, 76, 60, 0.42)');
+    rg.addColorStop(1, 'rgba(123, 36, 28, 0)');
+    g.fillStyle = rg; g.fillRect(W / 2 - 70, 0, W / 2 + 70, GROUND);
+
+    // Golden-domed Kievan Cathedral clearly visible LEFT of the Rus' fighter (x=510..655).
+    g.fillStyle = '#381b23';
+    g.fillRect(520, 275, 126, GROUND - 275);
+    g.fillStyle = '#f4d03f';
+    [[583, 240, 24], [542, 260, 15], [624, 260, 15]].forEach(([dx, dy, dr]) => {
+      g.beginPath(); g.arc(dx, dy + 14, dr, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(dx - dr * 0.65, dy + 2); g.lineTo(dx, dy - dr * 1.15); g.lineTo(dx + dr * 0.65, dy + 2); g.closePath(); g.fill();
+    });
+
+    // Timber watchtower & pine trees RIGHT of the fighter (x=805..945).
+    g.fillStyle = '#180a11';
+    [810, 895].forEach(px => {
+      g.beginPath(); g.moveTo(px, 380); g.lineTo(px + 20, 285); g.lineTo(px + 40, 380); g.closePath(); g.fill();
+    });
+    g.fillStyle = '#241016';
+    g.fillRect(838, 250, 56, GROUND - 250);
+    g.beginPath(); g.moveTo(828, 250); g.lineTo(866, 200); g.lineTo(904, 250); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(244, 208, 63, 0.7)';
+    g.fillRect(860, 274, 12, 18);
+
+    // Timber log palisade wall across the foreground.
+    g.fillStyle = '#14080d';
+    for (let x = 440; x < W; x += 18) {
+      g.beginPath(); g.moveTo(x, GROUND); g.lineTo(x, 376); g.lineTo(x + 8, 362); g.lineTo(x + 16, 376); g.lineTo(x + 16, GROUND); g.closePath(); g.fill();
+    }
+    // Frost-dusted timber & crimson-slate ground.
+    const rf = g.createLinearGradient(0, GROUND, 0, H);
+    rf.addColorStop(0, '#5a434a'); rf.addColorStop(0.35, '#2f1f26'); rf.addColorStop(1, '#170d12');
+    g.fillStyle = rf; g.fillRect(0, GROUND, W, H - GROUND);
+    return;
+  }
+
+  if (weapon === 'dagger' && isPlayer) {
+    // 5) SHINOBI (Left) — Moonlit Bamboo Grove & Pagoda Silhouette
+    sky.addColorStop(0, '#050c1f');
+    sky.addColorStop(0.55, '#10274f');
+    sky.addColorStop(1, '#1b3d73');
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    const mg = g.createRadialGradient(135, 155, 18, 135, 155, 125);
+    mg.addColorStop(0, 'rgba(214, 234, 248, 0.58)');
+    mg.addColorStop(1, 'rgba(21, 67, 96, 0)');
+    g.fillStyle = mg; g.fillRect(0, 20, 280, 280);
+    g.fillStyle = '#f4f9fd';
+    g.beginPath(); g.arc(135, 155, 34, 0, Math.PI * 2); g.fill();
+    // Distant pagoda tiers silhouette.
+    g.fillStyle = '#081224';
+    [335, 290, 248].forEach((py, idx) => {
+      const pw = 96 - idx * 20;
+      g.fillRect(320 - pw / 2, py, pw, 44);
+      g.beginPath();
+      g.moveTo(320 - pw * 0.72, py + 4); g.quadraticCurveTo(320, py - 10, 320 + pw * 0.72, py + 4);
+      g.lineTo(320 + pw * 0.52, py + 12); g.lineTo(320 - pw * 0.52, py + 12); g.closePath(); g.fill();
+    });
+    // Tall bamboo stalks.
+    g.strokeStyle = '#07172b';
+    [36, 72, 205, 395, 430].forEach((bx, idx) => {
+      g.lineWidth = idx % 2 === 0 ? 7 : 5;
+      g.beginPath(); g.moveTo(bx, GROUND); g.lineTo(bx + (idx % 2 === 0 ? -8 : 10), 40); g.stroke();
+    });
+    // Dark moonlit shrine stone ground.
+    const sf = g.createLinearGradient(0, GROUND, 0, H);
+    sf.addColorStop(0, '#1e334d'); sf.addColorStop(1, '#0b1424');
+    g.fillStyle = sf; g.fillRect(0, GROUND, W, H - GROUND);
+    return;
+  }
+
+  // 6) SAMURAI (Right) — Snow-Capped Mount Fuji (left) & Vermilion Torii Gate (right)
+  sky.addColorStop(0, '#1c0815');
+  sky.addColorStop(0.55, '#661528');
+  sky.addColorStop(1, '#b02833');
+  g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+  const fg = g.createRadialGradient(725, 240, 20, 725, 240, 220);
+  fg.addColorStop(0, 'rgba(255, 138, 128, 0.44)');
+  fg.addColorStop(1, 'rgba(123, 36, 28, 0)');
+  g.fillStyle = fg; g.fillRect(W / 2 - 70, 0, W / 2 + 70, GROUND);
+  // Mount Fuji clearly visible LEFT of the Samurai fighter (peak at x=585, y=215!).
+  g.fillStyle = '#240812';
   g.beginPath();
-  for (let x = 0; x <= W; x += 80) { g.moveTo(x, GROUND + 3); g.lineTo(x + (x - W / 2) * 0.25, H); }
-  g.moveTo(0, GROUND + 34); g.lineTo(W, GROUND + 34);
-  g.stroke();
+  g.moveTo(430, GROUND); g.quadraticCurveTo(535, 360, 568, 215);
+  g.lineTo(604, 215); g.quadraticCurveTo(645, 360, 760, GROUND); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(253, 237, 236, 0.88)';
+  g.beginPath();
+  g.moveTo(568, 215); g.lineTo(604, 215); g.lineTo(618, 255);
+  g.lineTo(596, 245); g.lineTo(586, 259); g.lineTo(574, 245); g.lineTo(554, 255);
+  g.closePath(); g.fill();
+  // Iconic vermilion Torii gate clearly visible RIGHT of the Samurai (x=800..938).
+  g.fillStyle = '#c0392b';
+  g.fillRect(816, 245, 14, GROUND - 245);
+  g.fillRect(910, 245, 14, GROUND - 245);
+  g.fillRect(798, 240, 144, 12);
+  g.fillRect(808, 270, 124, 9);
+  g.beginPath();
+  g.moveTo(788, 234); g.quadraticCurveTo(870, 248, 952, 234);
+  g.lineTo(944, 244); g.lineTo(796, 244); g.closePath(); g.fill();
+  // Dark temple stone ground with scattered sakura petals.
+  const samF = g.createLinearGradient(0, GROUND, 0, H);
+  samF.addColorStop(0, '#3e1a22'); samF.addColorStop(1, '#190a0f');
+  g.fillStyle = samF; g.fillRect(0, GROUND, W, H - GROUND);
+  g.fillStyle = 'rgba(255, 183, 197, 0.55)';
+  [[520, 480], [600, 495], [710, 474], [835, 488], [900, 472]].forEach(([px, py]) => {
+    g.beginPath(); g.ellipse(px, py, 5, 2.5, 0.4, 0, Math.PI * 2); g.fill();
+  });
+}
+
+// Dedicated cached split background for the full-screen menu & intro:
+// renders each selected warrior's historical homeland on its half (zero clip()!).
+let menuBgCanvas = null, menuBgKey = '';
+let menuHalfL = null, menuHalfR = null;
+const slotBgCache = {};
+function ensureSlotBg(weapon, isPlayer, w, h) {
+  const key = weapon + '|' + (isPlayer ? 1 : 0);
+  if (slotBgCache[key]) return slotBgCache[key];
+  const src = document.createElement('canvas');
+  src.width = W; src.height = H;
+  drawWarriorBackdrop(src.getContext('2d'), weapon, isPlayer);
+
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const sx = isPlayer ? 40 : W - 440;
+  g.drawImage(src, sx, 40, 400, GROUND - 40, 0, 0, w, h);
+  g.fillStyle = 'rgba(5, 10, 22, 0.25)';
+  g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  g.fillStyle = '#000';
+  g.beginPath();
+  g.roundRect ? g.roundRect(0, 0, w, h, 10) : g.rect(0, 0, w, h);
+  g.fill();
+  slotBgCache[key] = c;
+  return c;
+}
+function ensureMenuBgCache() {
+  const key = player.weapon + '|' + ai.weapon;
+  if (menuBgCanvas && menuBgKey === key) return;
+  menuBgKey = key;
+
+  if (!menuBgCanvas) {
+    menuBgCanvas = document.createElement('canvas');
+    menuBgCanvas.width = W; menuBgCanvas.height = H;
+    menuHalfL = document.createElement('canvas');
+    menuHalfL.width = W; menuHalfL.height = H;
+    menuHalfR = document.createElement('canvas');
+    menuHalfR.width = W; menuHalfR.height = H;
+  }
+  const g = menuBgCanvas.getContext('2d', { alpha: false });
+  const gl = menuHalfL.getContext('2d');
+  const gr = menuHalfR.getContext('2d');
+  const splitTop = W / 2 + 48, splitBot = W / 2 - 64;
+
+  // Render Left Warrior's backdrop + ground and mask cleanly to left half.
+  gl.globalCompositeOperation = 'source-over';
+  gl.clearRect(0, 0, W, H);
+  drawWarriorBackdrop(gl, player.weapon, true);
+  gl.globalCompositeOperation = 'destination-in';
+  gl.fillStyle = '#000';
+  gl.beginPath();
+  gl.moveTo(0, 0); gl.lineTo(splitTop, 0); gl.lineTo(splitBot, H); gl.lineTo(0, H);
+  gl.closePath(); gl.fill();
+
+  // Render Right Warrior's backdrop + ground and mask cleanly to right half.
+  gr.globalCompositeOperation = 'source-over';
+  gr.clearRect(0, 0, W, H);
+  drawWarriorBackdrop(gr, ai.weapon, false);
+  gr.globalCompositeOperation = 'destination-in';
+  gr.fillStyle = '#000';
+  gr.beginPath();
+  gr.moveTo(splitTop, 0); gr.lineTo(W, 0); gr.lineTo(W, H); gr.lineTo(splitBot, H);
+  gl.closePath(); gr.fill();
+
+  // Composite both halves onto the cached menu canvas.
+  g.fillStyle = '#070d1c'; g.fillRect(0, 0, W, H);
+  g.drawImage(menuHalfL, 0, 0);
+  g.drawImage(menuHalfR, 0, 0);
+
+  // Subtle top vignette so slot cards stay crisp.
+  const vig = g.createLinearGradient(0, 0, 0, 175);
+  vig.addColorStop(0, 'rgba(5, 10, 22, 0.55)');
+  vig.addColorStop(1, 'rgba(5, 10, 22, 0)');
+  g.fillStyle = vig; g.fillRect(0, 0, W, 175);
+
+  // Crisp gold horizon line where both warriors stand + diagonal center seam.
+  g.fillStyle = PALETTE.gold; g.fillRect(0, GROUND, W, 2.5);
+  g.strokeStyle = 'rgba(244, 208, 63, 0.45)';
+  g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(splitTop, 0); g.lineTo(splitBot, H); g.stroke();
 }
 
 function drawMenuBackground() {
@@ -3787,25 +4229,90 @@ function drawFullMenu() {
   ctx.font = getFont(13);
   ctx.lineWidth = 3;
   ctx.textAlign = 'left';
-  ctx.strokeText('YOUR CHARACTER', 26, 44);
+  const p1Head = gameMode === '2p' ? 'BLUE (P1)' : 'YOUR CHARACTER';
+  const p2Head = gameMode === '2p' ? 'RED (P2)' : 'ENEMY CHARACTER';
+  ctx.strokeText(p1Head, 26, 44);
   ctx.fillStyle = '#7ec8ff';
-  ctx.fillText('YOUR CHARACTER', 26, 44);
+  ctx.fillText(p1Head, 26, 44);
   ctx.textAlign = 'right';
-  ctx.strokeText('ENEMY CHARACTER', W - 26, 44);
+  ctx.strokeText(p2Head, W - 26, 44);
   ctx.fillStyle = '#ff7675';
-  ctx.fillText('ENEMY CHARACTER', W - 26, 44);
+  ctx.fillText(p2Head, W - 26, 44);
 
-  // 3 + 3 clickable LIVE character preview slots (no HTML buttons!).
+  // Rounded pill GAMEMODES button centered between the two character rows.
+  const mr = MENU_RECTS[11];
+  const mHover = menuHover && menuHover.kind === 'mode';
+  const is2p = gameMode === '2p';
+  const mPulse = mHover ? 1.06 : 1;
+  const mhw = mr.w / 2, mhh = mr.h / 2, mRad = mhh;
+  ctx.save();
+  ctx.translate(mr.x + mhw, mr.y + mhh);
+  ctx.scale(mPulse, mPulse);
+
+  // Drop shadow pill.
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-mhw + 2, -mhh + 4, mr.w, mr.h, mRad) : ctx.rect(-mhw + 2, -mhh + 4, mr.w, mr.h);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.60)';
+  ctx.fill();
+
+  // Metallic plate gradient.
+  const mGrad = ctx.createLinearGradient(0, -mhh, 0, mhh);
+  if (is2p) {
+    mGrad.addColorStop(0, mHover ? '#2ecc71' : '#239b56');
+    mGrad.addColorStop(1, '#145a32');
+  } else {
+    mGrad.addColorStop(0, mHover ? '#34495e' : '#233554');
+    mGrad.addColorStop(1, '#101a2d');
+  }
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-mhw, -mhh, mr.w, mr.h, mRad) : ctx.rect(-mhw, -mhh, mr.w, mr.h);
+  ctx.shadowColor = is2p ? 'rgba(46, 204, 113, 0.55)' : 'rgba(244, 208, 63, 0.35)';
+  ctx.shadowBlur = mHover ? 14 : 7;
+  ctx.fillStyle = mGrad;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Glossy upper highlight + gold pill border.
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-mhw + mRad, -mhh + 2.5); ctx.lineTo(mhw - mRad, -mhh + 2.5);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-mhw, -mhh, mr.w, mr.h, mRad) : ctx.rect(-mhw, -mhh, mr.w, mr.h);
+  ctx.strokeStyle = mHover ? '#fff' : PALETTE.gold;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Flanking diamond studs.
+  ctx.fillStyle = PALETTE.gold;
+  ctx.beginPath(); ctx.moveTo(-mhw + 14, 0); ctx.lineTo(-mhw + 19, -4); ctx.lineTo(-mhw + 24, 0); ctx.lineTo(-mhw + 19, 4); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(mhw - 14, 0); ctx.lineTo(mhw - 19, -4); ctx.lineTo(mhw - 24, 0); ctx.lineTo(mhw - 19, 4); ctx.closePath(); ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.font = getFont(13);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 3.5;
+  ctx.strokeText('GAMEMODES', 0, -5);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillText('GAMEMODES', 0, -5);
+  ctx.font = 'bold 10px Arial';
+  ctx.fillStyle = '#eaf2f8';
+  ctx.fillText(is2p ? 'P1 VS P2' : 'P1 VS AI', 0, 9);
+  ctx.restore();
+
+  // 3 + 3 clickable LIVE character preview slots (each with its warrior's homeland backdrop!).
   for (let i = 0; i < 6; i++) {
     const r = MENU_RECTS[i];
     const isP = r.kind === 'player';
     const selected = (isP ? player.weapon : ai.weapon) === r.value;
     const hovered = menuHover && menuHover.kind === r.kind && menuHover.value === r.value;
 
+    ctx.drawImage(ensureSlotBg(r.value, isP, r.w, r.h), r.x, r.y);
     ctx.fillStyle = selected
-      ? (isP ? 'rgba(36, 113, 163, 0.52)' : 'rgba(192, 57, 43, 0.52)')
-      : hovered ? 'rgba(255, 255, 255, 0.18)' : 'rgba(15, 23, 42, 0.42)';
-    ctx.strokeStyle = selected ? PALETTE.gold : hovered ? '#fff' : 'rgba(255, 255, 255, 0.28)';
+      ? (isP ? 'rgba(36, 113, 163, 0.28)' : 'rgba(192, 57, 43, 0.28)')
+      : hovered ? 'rgba(255, 255, 255, 0.14)' : 'rgba(10, 16, 30, 0.22)';
+    ctx.strokeStyle = selected ? PALETTE.gold : hovered ? '#fff' : 'rgba(255, 255, 255, 0.34)';
     ctx.lineWidth = selected ? 3 : 1.5;
     ctx.beginPath();
     ctx.roundRect ? ctx.roundRect(r.x, r.y, r.w, r.h, 10) : ctx.rect(r.x, r.y, r.w, r.h);
@@ -3860,26 +4367,22 @@ function drawFullMenu() {
   ctx.fillStyle = '#fff';
   ctx.fillText('VS', W / 2, 254);
 
-  // Forged-gold angled START MATCH plate with bevel shadow & diagonal light sweep.
+  // Forged-gold rounded pill START MATCH button with bevel shadow & diagonal light sweep.
   const sr = MENU_RECTS[6];
   const sHover = menuHover && menuHover.kind === 'start';
   const pulse = sHover ? 1.07 : 1 + Math.sin(time * 4) * 0.022;
-  const hw = sr.w / 2, hh = sr.h / 2, sk = 18;
+  const hw = sr.w / 2, hh = sr.h / 2, sRad = hh;
   ctx.save();
   ctx.translate(sr.x + hw, sr.y + hh);
   ctx.scale(pulse, pulse);
 
-  // Drop shadow bevel plate behind.
+  // Drop shadow pill behind.
   ctx.beginPath();
-  ctx.moveTo(-hw + sk + 4, -hh + 6);
-  ctx.lineTo(hw + 4, -hh + 6);
-  ctx.lineTo(hw - sk + 4, hh + 6);
-  ctx.lineTo(-hw + 4, hh + 6);
-  ctx.closePath();
+  ctx.roundRect ? ctx.roundRect(-hw + 3, -hh + 6, sr.w, sr.h, sRad) : ctx.rect(-hw + 3, -hh + 6, sr.w, sr.h);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.fill();
 
-  // Main angled metallic gold-amber plate.
+  // Main rounded metallic gold-amber pill.
   const btnGrad = ctx.createLinearGradient(0, -hh, 0, hh);
   if (sHover) {
     btnGrad.addColorStop(0, '#fff9c4');
@@ -3891,51 +4394,43 @@ function drawFullMenu() {
     btnGrad.addColorStop(1, '#d18a0c');
   }
   ctx.beginPath();
-  ctx.moveTo(-hw + sk, -hh);
-  ctx.lineTo(hw, -hh);
-  ctx.lineTo(hw - sk, hh);
-  ctx.lineTo(-hw, hh);
-  ctx.closePath();
+  ctx.roundRect ? ctx.roundRect(-hw, -hh, sr.w, sr.h, sRad) : ctx.rect(-hw, -hh, sr.w, sr.h);
   ctx.shadowColor = sHover ? 'rgba(255, 224, 102, 0.9)' : 'rgba(244, 208, 63, 0.45)';
   ctx.shadowBlur = sHover ? 18 : 10;
   ctx.fillStyle = btnGrad;
   ctx.fill();
   ctx.shadowBlur = 0;
 
-  // Animated glossy diagonal sheen sweeping across the plate (zero clip()!).
+  // Animated glossy diagonal sheen sweeping inside the rounded pill (zero clip()!).
   const sweepPhase = (time * 0.45) % 1;
   if (sweepPhase < 0.65) {
-    const sx = -hw + 14 + (sweepPhase / 0.65) * (sr.w - 48);
+    const sx = -hw + 24 + (sweepPhase / 0.65) * (sr.w - 72);
     ctx.beginPath();
-    ctx.moveTo(sx + sk * 0.6, -hh + 3);
-    ctx.lineTo(sx + sk * 0.6 + 22, -hh + 3);
-    ctx.lineTo(sx - sk * 0.4 + 22, hh - 3);
-    ctx.lineTo(sx - sk * 0.4, hh - 3);
+    ctx.moveTo(sx + 8, -hh + 3);
+    ctx.lineTo(sx + 30, -hh + 3);
+    ctx.lineTo(sx + 16, hh - 3);
+    ctx.lineTo(sx - 6, hh - 3);
     ctx.closePath();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
     ctx.fill();
   }
 
-  // Crisp upper specular highlight + double forged border.
+  // Crisp upper specular highlight + forged dark pill border.
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(-hw + sk + 3, -hh + 3);
-  ctx.lineTo(hw - 4, -hh + 3);
+  ctx.moveTo(-hw + sRad, -hh + 3);
+  ctx.lineTo(hw - sRad, -hh + 3);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(-hw + sk, -hh);
-  ctx.lineTo(hw, -hh);
-  ctx.lineTo(hw - sk, hh);
-  ctx.lineTo(-hw, hh);
-  ctx.closePath();
+  ctx.roundRect ? ctx.roundRect(-hw, -hh, sr.w, sr.h, sRad) : ctx.rect(-hw, -hh, sr.w, sr.h);
   ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.stroke();
 
   // Inner sharp accent notches on both sides.
   ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.moveTo(-hw + 15, 0); ctx.lineTo(-hw + 22, -5); ctx.lineTo(-hw + 29, 0); ctx.lineTo(-hw + 22, 5); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(hw - 15, 0); ctx.lineTo(hw - 22, -5); ctx.lineTo(hw - 29, 0); ctx.lineTo(hw - 22, 5); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-hw + 16, 0); ctx.lineTo(-hw + 23, -5); ctx.lineTo(-hw + 30, 0); ctx.lineTo(-hw + 23, 5); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hw - 16, 0); ctx.lineTo(hw - 23, -5); ctx.lineTo(hw - 30, 0); ctx.lineTo(hw - 23, 5); ctx.closePath(); ctx.fill();
 
   // Bold punchy lettering with crisp highlight.
   ctx.font = getFont(22);
@@ -3945,35 +4440,50 @@ function drawFullMenu() {
   ctx.fillText('START MATCH', 0, 1);
   ctx.restore();
 
-  // Difficulty strip cleanly across the wooden floor + live description.
-  for (let i = 7; i < MENU_RECTS.length; i++) {
-    const r = MENU_RECTS[i];
-    const selected = enemyDifficulty === r.value;
-    const hovered = menuHover && menuHover.kind === 'diff' && menuHover.value === r.value;
-    const col = MENU_DIFF_COLORS[r.value];
-    ctx.beginPath();
-    ctx.moveTo(r.x + 8, r.y);
-    ctx.lineTo(r.x + r.w, r.y);
-    ctx.lineTo(r.x + r.w - 8, r.y + r.h);
-    ctx.lineTo(r.x, r.y + r.h);
-    ctx.closePath();
-    ctx.fillStyle = selected ? col : hovered ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.72)';
-    ctx.fill();
-    ctx.strokeStyle = selected ? '#fff' : hovered ? col : 'rgba(255,255,255,0.3)';
-    ctx.lineWidth = selected ? 2.5 : 1.5;
-    ctx.stroke();
-    ctx.font = getFont(13);
-    ctx.fillStyle = selected ? '#111' : '#fff';
-    ctx.fillText(DIFFICULTIES[r.value].label.toUpperCase(), r.x + r.w / 2, r.y + r.h / 2 + 1);
-  }
+  if (gameMode === '2p') {
+    // 2P mode: display clean Blue & Red controls across the floor instead of AI difficulty.
+    ctx.textAlign = 'center';
+    ctx.font = getFont(14);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    const p1Line = 'BLUE:  A / D Move  ·  W Jump  ·  F Block  ·  Left-Click Attack';
+    const p2Line = "RED:   J / L Move  ·  I Jump  ·  ; Block  ·  ' Attack";
+    ctx.strokeText(p1Line, W / 2, 488);
+    ctx.fillStyle = '#7ec8ff';
+    ctx.fillText(p1Line, W / 2, 488);
+    ctx.strokeText(p2Line, W / 2, 514);
+    ctx.fillStyle = '#ff7675';
+    ctx.fillText(p2Line, W / 2, 514);
+  } else {
+    // Difficulty strip cleanly across the wooden floor + live description.
+    for (let i = 7; i < 11; i++) {
+      const r = MENU_RECTS[i];
+      const selected = enemyDifficulty === r.value;
+      const hovered = menuHover && menuHover.kind === 'diff' && menuHover.value === r.value;
+      const col = MENU_DIFF_COLORS[r.value];
+      ctx.beginPath();
+      ctx.moveTo(r.x + 8, r.y);
+      ctx.lineTo(r.x + r.w, r.y);
+      ctx.lineTo(r.x + r.w - 8, r.y + r.h);
+      ctx.lineTo(r.x, r.y + r.h);
+      ctx.closePath();
+      ctx.fillStyle = selected ? col : hovered ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.72)';
+      ctx.fill();
+      ctx.strokeStyle = selected ? '#fff' : hovered ? col : 'rgba(255,255,255,0.3)';
+      ctx.lineWidth = selected ? 2.5 : 1.5;
+      ctx.stroke();
+      ctx.font = getFont(13);
+      ctx.fillStyle = selected ? '#111' : '#fff';
+      ctx.fillText(DIFFICULTIES[r.value].label.toUpperCase(), r.x + r.w / 2, r.y + r.h / 2 + 1);
+    }
 
-  // Live description of the selected difficulty right underneath the tabs.
-  ctx.font = 'bold 14px Arial';
-  ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
-  const desc = difficultySummary();
-  ctx.strokeText(desc, W / 2, 520);
-  ctx.fillStyle = '#f8f9fa';
-  ctx.fillText(desc, W / 2, 520);
+    // Live description of the selected difficulty right underneath the tabs.
+    ctx.font = 'bold 14px Arial';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    const desc = difficultySummary();
+    ctx.strokeText(desc, W / 2, 520);
+    ctx.fillStyle = '#f8f9fa';
+    ctx.fillText(desc, W / 2, 520);
+  }
 
   ctx.restore();
 }
@@ -4373,6 +4883,9 @@ canvas.addEventListener('pointerdown', e => {
     } else if (hit.kind === 'diff') {
       selectDifficulty(hit.value);
       playMenuTick();
+    } else if (hit.kind === 'mode') {
+      playMenuTick();
+      setGamemodeOpen(true);
     } else if (hit.kind === 'start') {
       startMatchIntro();
     }
@@ -4392,6 +4905,20 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
+  if (gameMode === '2p') {
+    // Blue (P1): A / D / W / F + Left-click
+    if (e.code === 'KeyA') { keys.left = true; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'KeyD') { keys.right = true; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'KeyW') { if (!e.repeat) jumpBuffer = 0.15; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'KeyF' && !e.repeat) { tryFighterBlock(player); e.preventDefault(); }
+    // Red (P2): J / L / I / ; / '
+    if (e.code === 'KeyJ') { p2Keys.left = true; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'KeyL') { p2Keys.right = true; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'KeyI') { if (!e.repeat) p2JumpBuffer = 0.15; e.preventDefault(); ensureAudio(); }
+    if (e.code === 'Semicolon' && !e.repeat) { tryFighterBlock(ai); e.preventDefault(); }
+    if (e.code === 'Quote' && !e.repeat) { tryFighterAttack(ai); e.preventDefault(); }
+    return;
+  }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = true; e.preventDefault(); ensureAudio(); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; e.preventDefault(); ensureAudio(); }
   if (e.code === 'Space' || e.code === 'KeyW') {       // jump = W or Space Bar
@@ -4404,6 +4931,8 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  if (e.code === 'KeyJ') p2Keys.left = false;
+  if (e.code === 'KeyL') p2Keys.right = false;
 });
 
 const settingsWrap = document.getElementById('settingsWrap');
@@ -4456,9 +4985,34 @@ closeKeybindsBtn.addEventListener('click', () => setKeybindsOpen(false));
 keybindsModal.addEventListener('click', e => {
   if (e.target === keybindsModal) setKeybindsOpen(false);
 });
+const gamemodeModal = document.getElementById('gamemodeModal');
+const closeGamemodeBtn = document.getElementById('closeGamemodeBtn');
+function setGamemodeOpen(open) {
+  gamemodeModal.classList.toggle('open', open);
+}
+function selectGamemode(mode) {
+  gameMode = mode === '2p' ? '2p' : 'ai';
+  document.querySelectorAll('#gamemodeModal .mode-opt').forEach(btn => {
+    btn.classList.toggle('selected', btn.dataset.mode === gameMode);
+  });
+  setGamemodeOpen(false);
+}
+document.querySelectorAll('#gamemodeModal .mode-opt').forEach(btn => {
+  btn.addEventListener('click', () => {
+    ensureAudio();
+    playMenuTick();
+    selectGamemode(btn.dataset.mode);
+  });
+});
+closeGamemodeBtn.addEventListener('click', () => setGamemodeOpen(false));
+gamemodeModal.addEventListener('click', e => {
+  if (e.target === gamemodeModal) setGamemodeOpen(false);
+});
+
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape') {
-    if (keybindsModal.classList.contains('open')) setKeybindsOpen(false);
+    if (gamemodeModal.classList.contains('open')) setGamemodeOpen(false);
+    else if (keybindsModal.classList.contains('open')) setKeybindsOpen(false);
     else if (settingsWrap.classList.contains('open')) setSettingsOpen(false);
   }
 });

@@ -7480,7 +7480,12 @@ function netApplySnapshot(a, b, k) {
    introBlueFocus, introRedFocus, introCryAgeP, introCryAgeA] = b.intro;
   if (a.intro[1] === b.intro[1]) introPhaseTime = lerp(a.intro[2], b.intro[2]);
   finisher = b.fin;
-  if (gameState !== 'over' && winnerEl.style.display !== 'none') {
+  // Hide a leftover banner only when the host has really LEFT 'over'. Events
+  // (endMatch) run on arrival but snapshots are drawn NET_RENDER_DELAY late,
+  // so the last few 'fighting' snapshots arrive after the banner is shown.
+  const leftOver = net.shownGs === 'over' && gameState !== 'over';
+  net.shownGs = gameState;
+  if (leftOver && winnerEl.style.display !== 'none') {
     winnerEl.style.display = 'none';
     winnerEl.classList.remove('delay-show', 'lose');
     winnerEl.classList.add('win');

@@ -69,7 +69,7 @@ CORE CONCEPT
       battle cry; pressing Space or waiting 1.5s flashes straight into the duel.
     - Crusader: "DEUS VULT!" · Saracen: "FOR SALADIN!"
     - Norse: "VALHALLA!" · Rus': "ZA RUS'!"
-    - Shinobi: "KIAI!" · Samurai: "KAKUGO!"
+    - Shinobi: "EI!" · Samurai: "KAKUGO!"
     (Hidden #startMatchBtn.click() still jumps straight to fighting for tests.)
 - Enemy follows the same combat rules as you (block cooldown, weapon attack
   cooldown, falling crits, stun, vulnerability, edge wrapping).
@@ -83,9 +83,10 @@ CONTROLS
   - Jump: `W` or Space.
   - Attack: `J` or left-click the arena (`J` ignores key auto-repeat).
   - Block: `F`.
+  - Special Move: `E` (requires ≥60% stamina).
 - **2P vs Friend mode:**
-  - Blue (P1): `A` / `D` move, `W` jump, `F` block, left-click attack.
-  - Red (P2): `J` / `L` move, `I` jump, `;` block, `'` attack.
+  - Blue (P1, left half): `A` / `D` move, `W` jump, `F` block, `G` attack, `E` special.
+  - Red (P2, right half): `J` / `L` move, `I` jump, `;` block, `'` attack, `O` special.
 - No on-screen gameplay buttons (Retreat / Jump / Advance / Attack / Block
   buttons and bottom keybind strip were removed).
 - Top-center gear button (⚙️) opens a menu with "⌨️ Controls" (opens a popup
@@ -94,44 +95,72 @@ CONTROLS
 - There is NO "lower platform" / SLAM mechanic. There are no platforms.
 
 CHARACTER HP, SPEED, REACH & DPS BALANCING
-Flat damage (no random rolls) so every hit is predictable. Characters are
-balanced on REAL-FIGHT effectiveness (Base HP × effective DPS with the 2.0s
-block cooldown and 1.5s block stun simulated against Normal/Hard/Master
-enemies), plus reach and movement speed — NOT just raw dummy DPS:
+Flat damage (no random rolls) so every hit is predictable. DPS is scaled
+to compensate for the 120 / 100 / 90 base HP gap (plus reach & speed), so
+lower-HP daggers deal noticeably higher DPS and higher-HP axe swings
+trade sustained DPS for reach and armor:
 
-| Character | Weapon          | Base HP | Dmg         | Swing | Cooldown | Raw DPS    | Real DPS (N / H / M) | HP × Normal DPS | Crit Dmg (1.5×) | Crit CD (1.5×) | Reach | Speed  |
-|-----------|-----------------|---------|-------------|-------|----------|------------|----------------------|-----------------|-----------------|----------------|-------|--------|
-| Knight    | Sword & Shield  | 100     | 20          | 0.35s | 1.00s    | 20.0 DPS   | 14.5 / 13.0 / 12.2   | 1445            | 30              | 1.50s          | +0    | 1.00×  |
-| Viking    | Axe             | 120     | 24          | 0.50s | 1.50s    | 16.0 DPS   | 12.0 / 10.4 / 9.3    | 1443            | 36              | 2.25s          | +25   | 0.90×  |
-| Ninja     | Daggers         | 90      | ① 9 / ② 13 | 0.25s | 0.30s    | 30.0 / 29.3| 16.1 / 14.5 / 13.4   | 1452            | ① 14 / ② 20    | 0.45s          | -15   | 1.15×  |
+| Character | Weapon          | Base HP | Stamina (Max / Atk / Hit / Blk / Regen) | Dmg          | Swing | Cooldown | Raw DPS     | Crit Dmg (1.5×) | Crit CD (1.5×) | Reach | Speed  | Weight (hidden) |
+|-----------|-----------------|---------|------------------------------------------|--------------|-------|----------|-------------|-----------------|----------------|-------|--------|-----------------|
+| Knight    | Sword & Shield  | 100     | 100 / 20 / 18 hit / 15 blk / 14/s        | 20           | 0.35s | 1.00s    | 20.0 DPS    | 30              | 1.50s          | +0    | 1.00×  | 1.00            |
+| Viking    | Axe             | 120     | 115 / 30 / 25 hit / 20 blk / 12/s        | 21           | 0.50s | 1.60s    | 13.1 DPS    | 32              | 2.40s          | +25   | 0.85×  | 1.40            |
+| Ninja     | Daggers         | 90      | 90 / 11 / 10 hit / 7 blk / 18/s          | ① 11 / ② 17 | 0.25s | 0.30s    | 36.7 / 37.3 | ① 17 / ② 26    | 0.45s          | -15   | 1.20×  | 0.75            |
 
 * Ninja sustained DPS:
-  - Stab ① spam: 9 / 0.30s = 30.0 DPS.
-  - Optimal ① → ② combo loop: (9 + 13) / (0.30 + 0.45) = 29.3 DPS.
+  - Stab ① spam: 11 / 0.30s = 36.7 DPS.
+  - Optimal ① → ② combo loop: (11 + 17) / (0.30 + 0.45) = 37.3 DPS.
 * Class identity (same combat rules for both player & Enemy):
-  - Knight: balanced all-rounder (100 HP, 20 dmg, 1.00× speed, round shield).
-  - Viking: heavy tank with longest reach & highest single-hit burst (120 HP,
-    24 dmg, +25 reach, 0.90× speed, lowest DPS).
-  - Ninja: agile glass cannon with highest DPS & speed (90 HP, 9→13 combo,
-    1.15× speed, -15 reach).
-* Why the old numbers felt bad (real-fight sim with 2.0s block cooldown):
-  - Previously Ninja (85 HP, 7/11) only had 13.2 DPS vs Normal (HP×N = 1124)
-    while Viking (125 HP, 28) had 12.3 DPS (HP×N = 1544 — 37% stronger than
-    Ninja!) and hit half of Ninja's HP with one 42-dmg crit.
-  - Now HP × Normal DPS is 1445 / 1443 / 1452 (within 0.6%).
+  - Knight: balanced all-rounder (100 HP, 20 dmg, 1.00× speed, 1.00 weight, round shield).
+  - Viking: heavy tank with longest reach & highest HP (120 HP, 21 dmg,
+    1.60s cooldown, 13.1 raw DPS, +25 reach, 0.85× speed, 1.40 weight).
+  - Ninja: agile glass cannon with highest DPS & speed (90 HP, 11→17 combo,
+    37.3 raw DPS, 1.20× speed, 0.75 weight, -15 reach).
+* Why updated for the HP difference:
+  - Previously Viking (120 HP, +25 reach, 24/1.50s = 16.0 DPS) could 4-shot
+    Ninja (90 HP) while shrugging off Ninja's 9→13 hits (29.3 DPS).
+  - Lowering Axe to 21 / 1.60s (13.1 DPS; takes 5 normal hits vs Ninja) and
+    raising Daggers to 11→17 @ 0.30/0.45s (37.3 DPS, rewarding the ①→② combo)
+    keeps the HP/reach tank vs glass-cannon matchup fair.
 
 WEAPONS
 1) Knight — Sword & Shield (100 HP, 20 dmg, 0.35s swing, 1.00s cooldown, 1.00× spd)
    Round steel shield (r = 22, same size idle & blocking) held IN FRONT of
    the character: blue for the player, red for the Enemy.
-2) Viking — Axe (120 HP, 24 dmg, 0.50s swing, 1.50s cooldown, 0.90× spd)
-   Longest reach (+25), slowest swing, highest HP. Wields a symmetric
-   double-headed bearded crescent axe with BOTH hands at all times.
+2) Viking — Axe (120 HP, 21 dmg, 0.50s swing, 1.60s cooldown, 0.85× spd, 1.40 wt)
+   Longest reach (+25), slowest swing, highest HP, lowest DPS. Wields a
+   symmetric double-headed bearded crescent axe with BOTH hands at all times.
    No round shield. When blocking, holds the axe vertically in front.
-3) Ninja — Daggers (90 HP, ① 9 dmg / ② 13 dmg, 0.25s swing, 0.30s cooldown, 1.15× spd)
+3) Ninja — Daggers (90 HP, ① 11 dmg / ② 17 dmg, 0.25s swing, 0.30s cooldown, 1.20× spd, 0.75 wt)
    Shortest reach (-15), fastest swing & movement, highest DPS, lowest HP.
    Two slightly rounded/curved daggers, no shield. When blocking, holds
    daggers in an X in front with handles at the bottom (back arm hidden).
+
+MOVEMENT SPEEDS & HIDDEN WEIGHT
+- Base player horizontal speed: PLAYER_SPEED = 315 px/s (0.85× while airborne).
+- Scaled per weapon (speedMult) with walk-cycle cadence matching speedMult:
+  - Knight (Sword & Shield): 1.00× (315 px/s ground, 268 px/s air)
+  - Viking (Axe / Norse / Rus'): 0.85× (268 px/s ground, 228 px/s air)
+  - Ninja (Daggers / Shinobi / Samurai): 1.20× (378 px/s ground, 321 px/s air)
+- Enemy horizontal speed uses DIFFICULTIES[diff].speed × speedMult.
+- Stamina: attacks cost weapon `atkStamina` (1.2× on crit), blocking costs 14,
+  and jumping spends up to 10; regenerates smoothly with cubic ease-in after a
+  1.0s pause (`STAMINA_DELAY`) at weapon `staminaRegen`, with smoothed `visStamina`
+  bar interpolation.
+- Hit & block stamina drain: both getting hit (`hitDrain`) and blocking an
+  enemy hit (`blockDrain`) drain the defender's stamina (1.5× on crits) and
+  can push stamina negative down to `-100` (displayed proportionally in red:
+  `-100` fills 100% red, `-50` fills 50% red):
+  - Axe: `25` on unblocked hit / `20` when blocked.
+  - Sword & Shield: `18` on unblocked hit / `15` when blocked.
+  - Daggers: `10` on unblocked hit / `7` when blocked.
+  While `stamina < 0`, the fighter is exhausted (cannot attack/block/jump,
+  moves 2× slower at `0.5×` speed, plays a slumped exhausted posture with
+  hanging shoulders/arms, drooped head, lowered shield/daggers, and panting chest
+  heave, and suffers **0.5×** enemy stamina drain on hits so spam cannot lock them exhausted).
+- Weight (`WEAPONS[w].weight`) is an invisible stat (not displayed in-game, only
+  in code and idea.txt) that reduces knockback received (`Math.round(base / target.weight)`):
+  - Critical knockback (base 28 px): Knight 28 px (`1.00`), Viking 20 px (`1.40`), Ninja 37 px (`0.75`).
+  - Vulnerable-hit knockback (base 12 px): Knight 12 px (`1.00`), Viking 9 px (`1.40`), Ninja 16 px (`0.75`).
 
 THE DAGGER COMBO
 - Stab ① opens the combo and starts a 0.75s window (comboWindow).
@@ -139,29 +168,53 @@ THE DAGGER COMBO
   closes. Attacking before it unlocks just re-stabs ①.
 - Miss the window and the combo resets: you stab with ① again.
 - Once stab ② lands, ① needs 0.45s to come back (d1Lockout) — keeps combo DPS
-  at 29.3 raw / 16.1 real (vs Normal) so Ninja out-DPSes Knight (14.5) and
-  Viking (12.0) as a glass cannon should.
+  at 37.3 raw (beating ① spam at 36.7) so Ninja shreds high-HP foes when in
+  close range as a glass cannon should.
 - (Historical note: an earlier edit in this file wrote 1.0s lockout; that
   would slash combo DPS unless dagger damage/cooldowns are raised.)
 - A falling critical hit cancels the combo outright (comboWindow = 0).
 
+SPECIAL MOVES (`E` for P1 / `O` for P2 — requires ≥60% stamina)
+Higher stamina directly extends special duration or strike count (60% marker
+shown on the corner stamina bar alongside `[E]` / `[O]` when ready):
+- **Sword & Shield — Tornado Spin**: Spins rapidly in place with sword-range
+  reach (`ATTACK_RANGE = 215`), dealing **5 damage every 0.2s** while draining
+  **25 stamina/sec** until exhausted (`stamina < 0`, e.g. `2.4s` at 60% ->
+  `4.0s` at 100%). Can move left/right ramping smoothly from **0.5× → 2.0×**
+  speed. Opponents can block it without parrying/stunning the spinner, losing
+  **3 stamina per 0.1s** while blocking it.
+- **Axe — Berserker Rage**: Lasts **`3.0s`** at 60% stamina up to **`5.0s`** at
+  100% stamina (draining stamina smoothly to `0`), ignores normal attack stamina
+  costs, and grants **`1.5×` move speed**, **`1.5×` faster attack cooldown &
+  swing speed** (`cooldown / 1.5`, `attackDuration / 1.5`), **`1.3×`** damage,
+  `+20%` guard drain, and glows red-hot across the entire character silhouette.
+- **Daggers — Dash Barrage**: Dashes forward (`760 px/s`, `0.28s`); landing an
+  unblocked dash locks the target into a consecutive alternating dagger flurry
+  dealing **6 damage every 0.17s** scaled from **5 hits (60% stamina)** up to
+  **9 hits (100% stamina)**. Missing costs `24` stamina; hitting a block drains
+  `12` from the blocker and stops cleanly.
+
 ENEMY DIFFICULTIES (every difficulty uses 1.00× base character HP — same rules as player)
 | Difficulty | HP Mult | Knight HP | Viking HP | Ninja HP | Speed | Block% | Read Block% | Crit% | Attack Pause   | Punish | Wrap% |
 |------------|---------|-----------|-----------|----------|-------|--------|-------------|-------|----------------|--------|-------|
-| Easy       | 1.00×   | 100       | 120       | 90       | 235   | 15%    | 25%         | 25%   | 0.85s – 0.70s  | 1.4×   | 8%    |
-| Normal     | 1.00×   | 100       | 120       | 90       | 310   | 35%    | 80%         | 65%   | 0.35s – 0.55s  | 3.0×   | 22%   |
-| Hard       | 1.00×   | 100       | 120       | 90       | 350   | 55%    | 94%         | 88%   | 0.12s – 0.26s  | 4.5×   | 38%   |
-| Master     | 1.00×   | 100       | 120       | 90       | 375   | 72%    | 99%         | 100%  | 0.03s – 0.13s  | 6.0×   | 50%   |
+| Easy       | 1.00×   | 100       | 120       | 90       | 210   | 25%    | 30%         | 25%   | 0.85s – 0.70s  | 1.4×   | 8%    |
+| Normal     | 1.00×   | 100       | 120       | 90       | 275   | 56%    | 85%         | 65%   | 0.35s – 0.55s  | 3.0×   | 22%   |
+| Hard       | 1.00×   | 100       | 120       | 90       | 310   | 78%    | 95%         | 88%   | 0.12s – 0.26s  | 4.5×   | 38%   |
+| Master     | 1.00×   | 100       | 120       | 90       | 335   | 92%    | 99%         | 100%  | 0.03s – 0.13s  | 6.0×   | 50%   |
 
 Descriptions shown in the menu:
 - Easy:   Slow reactions, swings into blocks, rarely crits. Great for learning the weapons.
-- Normal: Balanced timings, smart spacing, blocks sometimes, and punishes openings.
+- Normal: Balanced timings, smart spacing, blocks often, and punishes openings.
 - Hard:   Good timings, reads most blocks, flanks off map edges, and punishes mistakes fast.
 - Master: Relentless reactions, near-perfect blocks, constant edge flanks, and brutal crits.
 
 Smart Enemy behavior:
 - Calculates shortest wrapped distance across the arena edges and intentionally
   walks off an edge to flank based on wrapChance.
+- Reacts to blockable swings (including falling crits at 0.72× blockChance) and
+  catches incoming swings before hit timing if the player enters range mid-swing.
+- Anticipates expected attacks when the player threatens close range off cooldown
+  (advancing, airborne, or while AI is recovering) and pre-emptively raises guard.
 - Uses tactical footsies instead of constantly charging:
   - Retreats to safe spacing while on attackCooldown (except dagger ② follow-ups).
   - Backs off or holds position while the player is actively blocking or mid-swing.
@@ -188,20 +241,24 @@ BLOCKING — same rules for every weapon
 CRITICAL HITS
 - Attack while FALLING and the swing is a critical. The Enemy can do this too.
 - Critical damage: 1.5× normal damage (rounded).
-  Knight: 30, Viking: 36, Ninja: ① 14 / ② 20.
+  Knight: 30, Viking: 32, Ninja: ① 17 / ② 26.
 - Critical cooldown: 1.5× the weapon's normal cooldown.
-  Knight: 1.50s, Viking: 2.25s, Ninja: 0.45s.
+  Knight: 1.50s, Viking: 2.40s, Ninja: 0.45s.
 - A critical knocks the victim back and bounces the attacker off them.
 
 HUD, ICONS & COOLDOWN INDICATORS
 - Old HTML HP bar above the canvas is REMOVED.
-- Flush 45°-angled corner HP rectangles drawn directly on the canvas touching
-  the screen edges:
+- Flush 45°-angled corner HP rectangles (`392×46`, dark navy/crimson fills on
+  dark obsidian backing) drawn directly on the canvas touching the screen edges:
   - Top-left BLUE rectangle: "YOU" + HP text inside.
   - Top-right RED rectangle: "ENEMY · <DIFFICULTY>" + HP text inside.
-- Floating HP bar above each fighter (hidden when KO'd):
-  - Player: [shield] [HP bar] [stopwatch]
-  - Enemy (reversed): [stopwatch] [HP bar] [shield]
+  - Light slate-silver cooldown shield & stopwatch timer dock underneath each
+    corner HP bar (`84×38`, `rgba(202, 212, 228, 0.88)` with gold border) so the
+    dark navy timer and shield silhouette stay clearly visible, with a golden-amber
+    stamina bar right next to it (`164×22`).
+- Floating HP bar above each fighter (hidden when KO'd), topped with a 5px golden-amber stamina bar:
+  - Player: [shield] [Stamina / HP] [stopwatch]
+  - Enemy (reversed): [stopwatch] [Stamina / HP] [shield]
 - Block-cooldown shield icon: matches the pointed wooden heater shield; wood
   disappears when used and refills smoothly bottom-to-top over 2.0s.
 - Attack-cooldown stopwatch icon: dark navy vector stopwatch (#142438) with
@@ -266,28 +323,39 @@ VISUALS & ANIMATIONS
 KO FINISHERS & DEFEAT ANIMATIONS
 - No frozen red KO circle (hitFlash cleared on KO).
 - Winner banner waits cleanly (.delay-show) until the KO finisher finishes.
+- All finisher poses interpolate with cubic Hermite easing (`smoothInterpKey`)
+  and include smooth body wind-up/lunge/recovery breathing; death drops use
+  cubic gravity acceleration (`fallCurve`) and exponentially damped ground
+  bounces (`dampedBounce`).
 - Unique winner finishers:
-  - Knight (Sword): Royal Cross Execution with golden rays.
-  - Viking (Axe): Viking Groundbreaker slam (short natural arms, forward lean,
-    floor cracks & shockwave).
-  - Ninja / Samurai (Daggers): Shadow Flurry — coiled crouch wind-up, fast
+  - Knight (Sword): Royal Cross Execution — wind-up lean back, forward twin
+    golden cross-slash lunge, and breathing victory salute with golden rays.
+  - Viking (Axe): Viking Groundbreaker slam — eased overhead leap, thunderous
+    slam, loser parabolic launch & secondary floor bounce, and steady weight
+    recovery with floor cracks & shockwave.
+  - Ninja / Samurai (Daggers): Shadow Flurry — coiled crouch wind-up, S-curve
     low dash with pumping legs, crouched afterimages & 3 alternating slashes
     (loser flinches on each hit), braking skid + sheathing flourish, then
     snap-burst flick & breathing settle.
 - Unique grounded/lifeless defeat animations (with closed eyes & limp neck):
-  - Viking (Axe): recoils, drops with both knees and both lower legs hitting
-    the floor simultaneously (double dust puff, camera shake), drops axe, arms
-    go limp, head hangs dead on chest.
-  - Knight (Sword): staggers back, crashes seated, rolls onto back, head lolls
-    backward, sword clatters flat.
+  - Viking (Axe): yields & drops onto both knees simultaneously (double dust
+    puff, damped bounce, camera shake), drops axe, articulated limp arms
+    settle, head hangs dead on chest.
+  - Knight (Sword): yields into seated crash with damped bounce, articulated
+    arms & shield sag onto floorboards, torso rolls back, head lolls, sword
+    clatters flat.
   - Ninja / Samurai (Daggers): Shadow Smoke Collapse — 22-puff layered billowing
     smoke burst, knees buckle first, arms trail upward from inertia before
-    flopping limp, drops flat onto back with secondary bounce while both
+    flopping limp, drops flat onto back with damped bounce while both
     faction-accurate blades (iron-ring kunai or gold-tsuba wakizashi) tumble
     and bounce outward.
 
-SOUNDS — synthesised in WebAudio, no asset files. Toggle with the Sound button.
-Includes slash, clink/block, hit, crit, victory, menu tick.
+SOUNDS & MUSIC — synthesised in WebAudio, no asset files. Toggle with the Sound button.
+Includes procedural menu soundtrack (D minor), arena-specific battleground combat
+music (Colosseum, Pillaged Village, Naval Battle), D-major victory song loop
+(`VICTORY_TRACK`), stadium crowd applause & clapping (`playApplause()`), slash,
+clink/block, hit, crit, battle cries, victory/defeat fanfare, and menu tick.
+Attempts audio unlock at boot and on any pointer/key input.
 
 STATUS LINE
 Reports the first matching rule of the STATUS_RULES table, and that order is

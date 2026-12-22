@@ -35,7 +35,7 @@ GAME = os.path.join(ROOT, "sword_fighting.html")
 GOLDEN = os.path.join(HERE, "golden.json")
 BASELINES = os.path.join(HERE, "baselines")
 
-SUITES = ["combat", "render", "visual", "keyboard", "soak"]
+SUITES = ["combat", "render", "visual", "keyboard", "soak", "winner"]
 BOOT_TAIL = "resetMatch(false);\nrequestAnimationFrame(loop);"
 
 CHROME = next(

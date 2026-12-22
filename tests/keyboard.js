@@ -15,7 +15,7 @@ function run() {
   T.press('KeyJ');
   ok('J starts an attack', player.attacking, player.attacking);
   T.frames(30);
-  ok('the J attack lands for full damage', ai.hp === 100 - 24, ai.hp);
+  ok('the J attack lands for full damage', ai.hp === 100 - 21, ai.hp);
 
   // Holding J down: the OS auto-repeat must not start a second swing.
   player.attackCooldown = 0; player.attacking = false;
@@ -66,4 +66,41 @@ function run() {
     update(T.F); t += T.F;
   }
   ok('a match is winnable with the keyboard only', gameState === 'over', Math.round(t) + 's');
+
+  // Local P1 vs P2 right-handed split controls: Blue (A/D/W + F/G) vs Red (J/L/I + ;/').
+  gameMode = '2p';
+  T.fresh('sword', 'sword');
+  T.press('KeyG');
+  ok('2P: G starts Blue attack', player.attacking, player.attacking);
+  T.press('Quote');
+  ok("2P: ' starts Red attack", ai.attacking, ai.attacking);
+  player.attacking = false; player.attackCooldown = 0;
+  ai.attacking = false; ai.attackCooldown = 0;
+
+  T.press('KeyF');
+  ok('2P: F blocks for Blue', player.blockTime > 0, player.blockTime.toFixed(2));
+  T.press('Semicolon');
+  ok('2P: ; blocks for Red', ai.blockTime > 0, ai.blockTime.toFixed(2));
+  player.blockTime = 0; ai.blockTime = 0;
+  T.press('KeyE');
+  ok('2P: E starts Blue special', player.special && player.special.kind === 'sword');
+  T.press('KeyO');
+  ok('2P: O starts Red special', ai.special && ai.special.kind === 'sword');
+  player.special = null; ai.special = null;
+
+  // Clear block state before testing movement & jump (fighters cannot move while blocking).
+  player.blockTime = 0; ai.blockTime = 0;
+  const p2x0 = ai.x;
+  T.press('KeyJ'); T.frames(15);
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyJ', bubbles: true }));
+  ok('2P: J moves Red left and keyup stops it', ai.x < p2x0 && !p2Keys.left,
+     Math.round(ai.x - p2x0) + 'px');
+  const p2x1 = ai.x;
+  T.press('KeyL'); T.frames(15);
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyL', bubbles: true }));
+  ok('2P: L moves Red right and keyup stops it', ai.x > p2x1 && !p2Keys.right,
+     Math.round(ai.x - p2x1) + 'px');
+  T.press('KeyI'); T.tick(2);
+  ok('2P: I jumps Red', !ai.grounded, 'airY=' + ai.airY.toFixed(0));
+  gameMode = 'ai';
 }

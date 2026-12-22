@@ -29,14 +29,14 @@ function run() {
 
   T.fresh('axe'); T.freezeAI();
   tryPlayerAttack(); T.frames(30);
-  ok('axe hit = 24 flat', ai.hp === 100 - 24, ai.hp);
+  ok('axe hit = 21 flat', ai.hp === 100 - 21, ai.hp);
 
   T.fresh('dagger'); T.freezeAI();
   tryPlayerAttack(); T.frames(20);
-  ok('dagger stab ① = 9', ai.hp === 100 - 9, ai.hp);
+  ok('dagger stab ① = 11', ai.hp === 100 - 11, ai.hp);
 
   /* ---------- criticals (1.5x dmg) + 1.5x weapon cooldown ---------- */
-  [['sword', 30, 1.5], ['axe', 36, 2.25], ['dagger', 14, 0.45]].forEach(spec => {
+  [['sword', 30, 1.5], ['axe', 32, 2.4], ['dagger', 17, 0.45]].forEach(spec => {
     T.fresh(spec[0]); T.freezeAI();
     player.grounded = false; player.airY = 150; player.vy = -200;
     tryPlayerAttack();
@@ -75,7 +75,7 @@ function run() {
      player.attackCooldown.toFixed(2));
   T.frames(20);
   ok('inside the window the stab is ②', player.activeDagger === 1, player.activeDagger);
-  ok('stab ② deals exactly 13', ai.hp === 100 - 13, ai.hp);
+  ok('stab ② deals exactly 17', ai.hp === 100 - 17, ai.hp);
   ok('② closes the combo window', player.comboWindow === 0, player.comboWindow);
 
   // Window expired (you waited past comboWindow) -> the combo restarts on ①.
@@ -185,6 +185,97 @@ function run() {
   ok('HUD: cooldown is the fallback of the three', /recovering/.test(T.hud()), T.hud());
   player.attackCooldown = 0;
   ok('HUD: idle fallback mentions J', /J/.test(T.hud()), T.hud());
+
+  /* ---------- stamina hit & guard drain, negative exhaustion & 2x slower move ---------- */
+  T.fresh('sword', 'sword');
+  player.x = 300; ai.x = 420;
+  ai.stunTime = 0; ai.blockCooldown = 999;
+  player.stamina = 10; player.staminaDelay = 1; player.blockTime = 0.75; player.blockSuccess = false;
+  ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  ai.attackDuration = WEAPONS.sword.attackDuration;
+  T.tick(15);
+  ok('blocking 15-drain sword attack with 10 stamina yields -5', player.stamina === -5, player.stamina);
+  player.blockTime = 0; player.attacking = false; player.attackCooldown = 0;
+  tryPlayerAttack();
+  ok('cannot attack while stamina is negative', !player.attacking, 'stamina=' + player.stamina);
+  ai.x = 660;
+  const xSlow0 = player.x;
+  keys.right = true; T.tick(6); keys.right = false;
+  const dxSlow = player.x - xSlow0;
+  player.stamina = player.maxStamina;
+  const xFast0 = player.x;
+  keys.right = true; T.tick(6); keys.right = false;
+  const dxFast = player.x - xFast0;
+  ok('negative stamina moves 2x slower', Math.abs(dxSlow * 2 - dxFast) < 1.5,
+     dxSlow.toFixed(1) + ' vs ' + dxFast.toFixed(1));
+  ok('axe drains more guard & hit stamina than sword and daggers',
+     WEAPONS.axe.hitDrain === 25 && WEAPONS.axe.blockDrain === 20 &&
+     WEAPONS.sword.hitDrain === 18 && WEAPONS.sword.blockDrain === 15 &&
+     WEAPONS.dagger.hitDrain === 10 && WEAPONS.dagger.blockDrain === 7);
+
+  T.fresh('sword', 'sword');
+  player.x = 300; ai.x = 380;
+  ai.stunTime = 0; ai.blockCooldown = 999;
+  player.stamina = 10; player.staminaDelay = 1; player.blockTime = 0;
+  ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  ai.attackDuration = WEAPONS.sword.attackDuration;
+  T.tick(15);
+  ok('unblocked 18-drain sword hit with 10 stamina yields -8', player.stamina === -8, player.stamina);
+  // While already exhausted (< 0), incoming hit stamina drain is halved (18 -> 9).
+  player.stamina = -10; player.staminaDelay = 1; player.blockTime = 0;
+  ai.stunTime = 0; ai.attackCooldown = 0; ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  T.tick(15);
+  ok('while exhausted, incoming 18-drain hit drains half (9 -> -19)', player.stamina === -19, player.stamina);
+
+  /* ---------- special moves (60% stam gate, Sword Tornado, Axe Rage, Dagger Barrage) ---------- */
+  T.fresh('sword', 'sword'); T.freezeAI();
+  player.stamina = 59;
+  tryFighterSpecial(player);
+  ok('special blocked below 60% stamina', !player.special, player.stamina);
+  player.stamina = 60;
+  tryFighterSpecial(player);
+  ok('sword tornado starts at 60% stamina', player.special && player.special.kind === 'sword');
+  ok('tornado initial speed mult is 0.5x', Math.abs(fighterSpeedMult(player) - 0.5) < 0.05, fighterSpeedMult(player));
+  ai.x = 300 + 120; ai.hp = 100; ai.blockTime = 0; ai.blockCooldown = 999;
+  for (let i = 0; i < 60; i++) update(F); // 1.0s
+  ok('tornado hits for 5 dmg every 0.2s (~25 dmg in 1s)', ai.hp <= 75 && ai.hp >= 70, 'ai.hp=' + ai.hp);
+  ok('tornado drains ~25 stamina/sec', Math.abs(player.stamina - 35) < 2, player.stamina.toFixed(1));
+  for (let i = 0; i < 60; i++) update(F); // 2.0s total -> 2.0x speed
+  ok('tornado speed ramps up to 2.0x by 2s', fighterSpeedMult(player) >= 1.9, fighterSpeedMult(player).toFixed(2));
+
+  T.fresh('sword', 'sword');
+  player.x = 300; ai.x = 390; ai.stunTime = 0; ai.blockCooldown = 999; ai.attackCooldown = 999;
+  ai.blockTime = 0.75; ai.stamina = 50; ai.staminaDelay = 1; ai.hp = 100;
+  tryFighterSpecial(player);
+  for (let i = 0; i < 24; i++) update(F); // 0.4s
+  ok('blocking tornado stops HP damage without parrying spinner',
+     ai.hp === 100 && player.stunTime === 0, 'hp=' + ai.hp + ' stun=' + player.stunTime);
+  ok('blocking tornado drains 3 stam/0.1s (12 stam over 0.4s)',
+     ai.stamina <= 38.5 && ai.stamina >= 37.5, ai.stamina.toFixed(1));
+
+  T.fresh('axe', 'sword'); T.freezeAI();
+  player.stamina = Math.round(WEAPONS.axe.maxStamina * 0.60);
+  tryFighterSpecial(player);
+  ok('axe rage activates at 60% stamina and boosts speed 1.5x',
+     hasRage(player) && Math.abs(fighterSpeedMult(player) - WEAPONS.axe.speedMult * 1.5) < 0.01,
+     fighterSpeedMult(player).toFixed(3));
+  ok('axe rage increases swing damage 1.3x', swingDamage(player) === 27, swingDamage(player));
+  tryPlayerAttack();
+  ok('axe rage speeds attack cooldown 1.5x',
+     Math.abs(player.attackCooldown - WEAPONS.axe.cooldown / 1.5) < 0.02,
+     player.attackCooldown.toFixed(2));
+  player.attacking = false; player.attackCooldown = 0;
+  for (let i = 0; i < 175; i++) update(F); // ~2.92s < 3.0s
+  ok('axe rage still active just before 3.0s', hasRage(player), player.special ? player.special.t.toFixed(2) : 'ended');
+  for (let i = 0; i < 15; i++) update(F);  // past 3.0s
+  ok('axe rage ends cleanly at ~3.0s', !hasRage(player));
+
+  T.fresh('dagger', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 400; ai.hp = 100;
+  tryFighterSpecial(player);
+  ok('dagger special starts with dash', player.special && player.special.kind === 'dagger');
+  for (let i = 0; i < 120 && player.special; i++) update(F);
+  ok('dagger dash hit triggers barrage dealing full combo dmg', ai.hp <= 52, 'ai.hp=' + ai.hp);
 
   /* ---------- a long unattended run must not throw ---------- */
   resetMatch(true);

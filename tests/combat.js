@@ -99,9 +99,22 @@ function run() {
   T.tick(15);                                       // past the 0.55 hit frame
   ok('a blocked hit deals no damage', player.hp === php, php + ' -> ' + player.hp);
   ok('a blocked hit stuns the attacker 1.5s', ai.stunTime > 1.0, ai.stunTime.toFixed(2));
+  T.tick(3); // advance to peak blocker recoil (~0.10s after impact)
+  const blkPose = getBlockRecoilAnim(player);
+  ok('blocker throws arms & torso backward after absorbing a heavy blow',
+     player.blockRecoil > 0.25 && blkPose.lean < -0.14 && blkPose.pose.hx < -5 && blkPose.shieldDx < -12,
+     'recoil=' + player.blockRecoil.toFixed(2) + ' lean=' + blkPose.lean.toFixed(2) + ' hx=' + blkPose.pose.hx.toFixed(1));
+  const prevWpn = player.weapon;
+  player.weapon = 'dagger';
+  const blkOff = getOffDaggerPose(player);
+  ok('dagger blocker throws off-hand arm backward after blocking a blow',
+     blkOff && blkOff.hx < -16 && blkOff.hy < -98,
+     blkOff ? ('hx=' + blkOff.hx.toFixed(1) + ' hy=' + blkOff.hy.toFixed(1)) : 'null');
+  player.weapon = prevWpn;
 
   T.fresh('sword');
   tryBlock();
+  T.freezeAI();                                     // the live AI could hit the block and set blockSuccess, so the whiff is not guaranteed
   T.tick(60);                                       // block expires, nothing lands
   ok('a whiffed block leaves you vulnerable ~1.0s',
      player.vulnTime > 0.65 && player.vulnTime <= 1.0, player.vulnTime.toFixed(2));
@@ -110,6 +123,25 @@ function run() {
   player.vulnTime = 0;
   tryBlock();
   ok('player cannot spam-block during cooldown', player.blockTime === 0, player.blockTime.toFixed(2));
+
+  /* ---------- blocking while jumping ---------- */
+  T.fresh('sword'); T.freezeAI();
+  player.x = 300; ai.x = 420;
+  requestJump(player);
+  T.tick(5);                                        // mid-air
+  ok('player is airborne before mid-air block', !player.grounded && player.airY > 10, player.airY.toFixed(1));
+  tryBlock();
+  ok('can block while jumping in mid-air', player.blockTime > 0.7, player.blockTime.toFixed(2));
+  const airPhp = player.hp;
+  ai.stunTime = 0; ai.blockCooldown = 999;
+  ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  ai.attackDuration = WEAPONS[ai.weapon].attackDuration;
+  T.tick(15);
+  ok('mid-air block stops incoming hit & stuns attacker',
+     player.hp === airPhp && ai.stunTime > 1.0, 'hp=' + player.hp + ' stun=' + ai.stunTime.toFixed(2));
+  T.fresh('sword');
+  ai.grounded = false; ai.airY = 40; ai.stunTime = 0; ai.blockCooldown = 0;
+  ok('AI can block while airborne too', canAIBlockNow());
 
   T.fresh('sword'); T.freezeAI();
   ai.vulnTime = VULN_TIME;
@@ -162,6 +194,10 @@ function run() {
   ai.hp = 5;
   tryPlayerAttack(); T.frames(40);
   ok('a KO ends the match', gameState === 'over' && ai.hp === 0, gameState + ' hp=' + ai.hp);
+  ok('winner does not play exhausted pose if stamina is negative at KO', (() => {
+    player.stamina = -25;
+    return !isExhausted(player);
+  })());
   ok('winner banner shown', winnerEl.style.display === 'flex', winnerEl.style.display);
   ok('weapons unlocked after the match', !weaponSelect.classList.contains('locked'));
   ok('button becomes NEXT MATCH', startMatchBtn.textContent.indexOf('NEXT') > -1,
@@ -186,7 +222,7 @@ function run() {
   player.attackCooldown = 0;
   ok('HUD: idle fallback mentions J', /J/.test(T.hud()), T.hud());
 
-  /* ---------- stamina hit & guard drain, negative exhaustion & 2x slower move ---------- */
+  /* ---------- blocking gains +20 stam; exhausted regen delay & negative 2x slow ---------- */
   T.fresh('sword', 'sword');
   player.x = 300; ai.x = 420;
   ai.stunTime = 0; ai.blockCooldown = 999;
@@ -194,8 +230,16 @@ function run() {
   ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
   ai.attackDuration = WEAPONS.sword.attackDuration;
   T.tick(15);
-  ok('blocking 15-drain sword attack with 10 stamina yields -5', player.stamina === -5, player.stamina);
-  player.blockTime = 0; player.attacking = false; player.attackCooldown = 0;
+  ok('blocking an attack gains 20 stamina (10 -> 30)', player.stamina === 30, player.stamina);
+  T.fresh('sword', 'sword');
+  player.x = 300; ai.x = 420; ai.stunTime = 0; ai.blockCooldown = 999;
+  player.stamina = 90; player.blockTime = 0.75; player.blockSuccess = false;
+  ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  ai.attackDuration = WEAPONS.sword.attackDuration;
+  T.tick(15);
+  ok('block stamina gain is capped at maxStamina (90 + 20 -> 100)', player.stamina === 100, player.stamina);
+
+  player.stamina = -5; player.blockTime = 0; player.attacking = false; player.attackCooldown = 0;
   tryPlayerAttack();
   ok('cannot attack while stamina is negative', !player.attacking, 'stamina=' + player.stamina);
   ai.x = 660;
@@ -221,27 +265,175 @@ function run() {
   ai.attackDuration = WEAPONS.sword.attackDuration;
   T.tick(15);
   ok('unblocked 18-drain sword hit with 10 stamina yields -8', player.stamina === -8, player.stamina);
-  // While already exhausted (< 0), incoming hit stamina drain is halved (18 -> 9).
-  player.stamina = -10; player.staminaDelay = 1; player.blockTime = 0;
+  // While already exhausted (< 0), incoming hit stamina drain is 0.2x (18 * 0.2 = 4) and skips the 1.0s regen delay.
+  player.stamina = -10; player.staminaDelay = 0; player.staminaRegenRamp = 0.5; player.blockTime = 0;
   ai.stunTime = 0; ai.attackCooldown = 0; ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
   T.tick(15);
-  ok('while exhausted, incoming 18-drain hit drains half (9 -> -19)', player.stamina === -19, player.stamina);
+  ok('while exhausted, incoming 18-drain hit drains 0.2x (4) and does not trigger 1.0s regen delay',
+     player.staminaDelay === 0 && player.stamina >= -14 && player.stamina < -10,
+     'stam=' + player.stamina.toFixed(2) + ' delay=' + player.staminaDelay.toFixed(2));
+  const stamAfterHit = player.stamina;
+  T.tick(10);
+  ok('stamina continues regenerating uninterrupted when hit while exhausted',
+     player.stamina > stamAfterHit, stamAfterHit.toFixed(2) + ' -> ' + player.stamina.toFixed(2));
+  player.stamina = -10; player.staminaDelay = 0.4; player.blockTime = 0;
+  ai.stunTime = 0; ai.attackCooldown = 0; ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  T.tick(10); // past 0.55*0.35 hit frame while delay shrinks below 0.4
+  ok('existing exhausted regen delay is not reset back to 1.0s on incoming hit',
+     player.staminaDelay < 0.3, 'delay=' + player.staminaDelay.toFixed(2));
 
   /* ---------- special moves (60% stam gate, Sword Tornado, Axe Rage, Dagger Barrage) ---------- */
   T.fresh('sword', 'sword'); T.freezeAI();
   player.stamina = 59;
+  update(F);
+  ok('unusable special icon is dimmed below 60% stamina',
+     pSpecialHud.classList.contains('dim') && !pSpecialHud.classList.contains('ready'));
   tryFighterSpecial(player);
   ok('special blocked below 60% stamina', !player.special, player.stamina);
   player.stamina = 60;
+  update(F);
+  const echoScaleMatch = pSpecialHud.children[0].style.transform.match(/scale\(([\d.]+)\)/);
+  ok('becoming ready triggers shield-style 0.42s ready pulse echo on special icon (1.0x->1.5x)',
+     player.specialReadyPulse > 0.35 &&
+     pSpecialHud.children[0].style.display === 'block' &&
+     parseFloat(pSpecialHud.children[0].style.opacity) > 0.6 &&
+     echoScaleMatch && parseFloat(echoScaleMatch[1]) <= 1.5);
+  for (let i = 0; i < 28; i++) update(F); // past 0.42s
+  ok('special icon echo completes fade-out after 0.42s',
+     player.specialReadyPulse === 0 && pSpecialHud.children[0].style.display === 'none');
+  ok('ready special icon shown cleanly below dock before activation',
+     pSpecialHud.style.display === 'block' && pSpecialHud.classList.contains('ready') &&
+     pSpecialHud.children[1].src === SPECIAL_ICONS.sword.idle);
+  player.stamina = 60;
   tryFighterSpecial(player);
+  refreshHUD();
   ok('sword tornado starts at 60% stamina', player.special && player.special.kind === 'sword');
+  ok('activated special icon switches to animated burning WebP',
+     pSpecialHud.classList.contains('active') && pSpecialHud.children[1].src === SPECIAL_ICONS.sword.burn);
   ok('tornado initial speed mult is 0.5x', Math.abs(fighterSpeedMult(player) - 0.5) < 0.05, fighterSpeedMult(player));
   ai.x = 300 + 120; ai.hp = 100; ai.blockTime = 0; ai.blockCooldown = 999;
   for (let i = 0; i < 60; i++) update(F); // 1.0s
-  ok('tornado hits for 5 dmg every 0.2s (~25 dmg in 1s)', ai.hp <= 75 && ai.hp >= 70, 'ai.hp=' + ai.hp);
-  ok('tornado drains ~25 stamina/sec', Math.abs(player.stamina - 35) < 2, player.stamina.toFixed(1));
-  for (let i = 0; i < 60; i++) update(F); // 2.0s total -> 2.0x speed
-  ok('tornado speed ramps up to 2.0x by 2s', fighterSpeedMult(player) >= 1.9, fighterSpeedMult(player).toFixed(2));
+  ok('tornado at 60% stamina hits for 5 dmg every 0.36s (~15 dmg in 1s)', ai.hp <= 85 && ai.hp >= 80, 'ai.hp=' + ai.hp);
+  ok('tornado drains stamina smoothly toward -10 (60 -> ~32 at 1s)', Math.abs(player.stamina - 32) < 2, player.stamina.toFixed(1));
+  // At 60% stamina the ramp is capped: still 0.5x after 1.5s.
+  for (let i = 0; i < 90; i++) update(F); // 2.5s total
+  ok('tornado at 60% stamina stays 0.5x (no ramp)', Math.abs(fighterSpeedMult(player) - 0.5) < 0.05,
+     player.special ? fighterSpeedMult(player).toFixed(2) : 'ended');
+  for (let i = 0; i < 2; i++) update(F);
+  ok('tornado lasts a fixed 2.5s even at 60% stamina', !player.special, player.special ? player.special.t.toFixed(2) : 'ended');
+  ok('tornado expiry drains stamina all the way to -10', player.stamina === -10, player.stamina.toFixed(1));
+  ok('tornado evaporation spawns windy 360 burst, launches enemy into air smoothly (no teleport)',
+     tornadoEvaps.length === 1 && tornadoEvaps[0].gusts.length === 16 &&
+     particles.some(p => p.vx < -80) && particles.some(p => p.vx > 80) &&
+     !ai.grounded && ai.airY > 3 && ai.kbVx > 80 &&
+     ai.x > 420 && ai.x < 448,
+     'evaps=' + tornadoEvaps.length + ' airY=' + ai.airY.toFixed(1) + ' ai.x=' + ai.x.toFixed(1));
+  for (let i = 0; i < 25; i++) update(F);
+  ok('tornado blowback lands enemy further away smoothly',
+     ai.grounded && ai.x > 455 && ai.x <= 480, 'ai.x=' + ai.x.toFixed(1));
+
+  // At 100% stamina the ramp reaches the full 1.5x by 2.5s, and attack cooldown drops from 0.36s -> 0.18s.
+  T.fresh('sword', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 380; ai.hp = 120; ai.maxHp = 120;
+  player.stamina = 100;
+  tryFighterSpecial(player);
+  update(F);
+  const spinSlow = player.special.spin;
+  for (let i = 0; i < 47; i++) update(F); // 0.80s total (slow phase)
+  const dmgSlowPhase = 120 - ai.hp;
+  for (let i = 0; i < 26; i++) update(F); // 1.23s
+  ok('tornado at 100% stamina ramps past 0.5x mid-spin', fighterSpeedMult(player) > 0.9,
+     fighterSpeedMult(player).toFixed(2));
+  for (let i = 0; i < 27; i++) update(F); // 1.68s
+  const hpBeforeFast = ai.hp;
+  for (let i = 0; i < 48; i++) update(F); // 2.48s (+0.80s fast phase near 1.5x)
+  const dmgFastPhase = hpBeforeFast - ai.hp;
+  ok('tornado attack cooldown decreases as speed increases (more hits in last 0.8s than first 0.8s)',
+     dmgFastPhase > dmgSlowPhase, 'slow=' + dmgSlowPhase + ' fast=' + dmgFastPhase);
+  const spinBeforeLast = player.special.spin;
+  update(F); // 2.50s: just at expiry
+  const spinFast = player.special.spin - spinBeforeLast;
+  ok('visible tornado spin accelerates ~3x from 0.5x start to 1.5x end',
+     spinFast > spinSlow * 2.7, (spinFast / spinSlow).toFixed(2) + 'x');
+  ok('tornado at 100% stamina reaches ~1.5x by 2.5s', player.special && fighterSpeedMult(player) > 1.4,
+     player.special ? fighterSpeedMult(player).toFixed(2) : 'ended');
+  for (let i = 0; i < 2; i++) update(F); // past 2.5s
+  ok('tornado at 100% stamina also ends at 2.5s', !player.special, player.special ? player.special.t.toFixed(2) : 'ended');
+  ok('tornado at 100% stamina also drains all stamina down to -10', player.stamina === -10, player.stamina.toFixed(1));
+  ok('tornado deals 50 damage in total over full 2.5s at 100% stamina', 120 - ai.hp === 50,
+     'dealt=' + (120 - ai.hp));
+
+  // Blocking stops the tornado expiry blowback completely (no launch or pushback).
+  T.fresh('sword', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 420; ai.stamina = 60; ai.blockCooldown = 999;
+  tryFighterSpecial(player);
+  for (let i = 0; i < 140; i++) update(F);
+  ai.blockTime = 0.75; ai.blockSuccess = false;
+  for (let i = 0; i < 15; i++) update(F); // crosses 2.5s expiry while blocking
+  ok('blocking stops tornado blowback cleanly (no air launch or pushback)',
+     ai.grounded && ai.airY === 0 && ai.kbVx === 0 && ai.x === 420 && ai.blockSuccess,
+     'x=' + ai.x + ' airY=' + ai.airY + ' grounded=' + ai.grounded);
+  ok('special icon is fading out after use',
+     pSpecialHud.style.display === 'block' && player.specialFade > 0.9 &&
+     pSpecialHud.children[1].src === SPECIAL_ICONS.sword.burn,
+     'fade=' + player.specialFade.toFixed(2));
+  for (let i = 0; i < 60; i++) update(F); // ~1.0s post-special fade
+  ok('special icon partially faded at ~1.0s post-use',
+     player.specialFade > 0.35 && player.specialFade < 0.65 && parseFloat(pSpecialHud.style.opacity) < 0.65,
+     player.specialFade.toFixed(2));
+  for (let i = 0; i < 65; i++) update(F); // past 2.0s fade
+  ok('special icon completely disappears after ~2.0s post-use',
+     player.specialFade === 0 && pSpecialHud.style.display === 'none', pSpecialHud.style.display);
+
+  // Tornado steering requires braking before turning and visibly bends the funnel.
+  T.fresh('sword', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 760; player.stamina = 100;
+  tryFighterSpecial(player);
+  keys.right = true;
+  for (let i = 0; i < 30; i++) update(F); // build right momentum for 0.5s
+  const vxRight = player.special.vx;
+  const bendRight = player.special.bend;
+  ok('tornado builds rightward speed and bends funnel',
+     vxRight > 80 && Math.abs(bendRight) > 6, 'vx=' + vxRight.toFixed(1) + ' bend=' + bendRight.toFixed(1));
+  keys.right = false; keys.left = true;
+  for (let i = 0; i < 4; i++) update(F); // 0.067s into reversal: still braking rightward
+  ok('cannot immediately reverse tornado: must brake first',
+     player.special.vx > 0 && player.special.vx < vxRight,
+     'vxRight=' + vxRight.toFixed(1) + ' now=' + player.special.vx.toFixed(1));
+  for (let i = 0; i < 30; i++) update(F); // finish brake & speed up left
+  keys.left = false;
+  ok('tornado speeds up in opposite direction after braking and bends opposite way',
+     player.special.vx < -80 && player.special.bend * bendRight < 0,
+     'vx=' + player.special.vx.toFixed(1) + ' bend=' + player.special.bend.toFixed(1));
+  // Higher tornado speed turns noticeably faster than low initial speed.
+  ok('tornado reverses faster at high speed (1.5x) than low speed (0.5x)', (() => {
+    const measureBrakeFrames = (advanceFrames) => {
+      T.fresh('sword', 'sword'); T.freezeAI();
+      player.x = 300; ai.x = 800; player.stamina = 100;
+      tryFighterSpecial(player);
+      keys.right = true;
+      for (let i = 0; i < advanceFrames; i++) update(F);
+      player.special.vx = PLAYER_SPEED * fighterSpeedMult(player);
+      keys.right = false; keys.left = true;
+      let f = 0;
+      while (player.special && player.special.vx > 0 && f < 60) { update(F); f++; }
+      keys.left = false;
+      return f;
+    };
+    const slowFrames = measureBrakeFrames(2);
+    const fastFrames = measureBrakeFrames(125);
+    return fastFrames < slowFrames && fastFrames >= 4;
+  })());
+
+  // While spinning, the tornado takes 0.5x incoming damage.
+  T.fresh('sword', 'sword');
+  player.x = 300; ai.x = 390; ai.hp = 100; player.hp = 100; player.stamina = 100;
+  ai.stunTime = 0; ai.blockCooldown = 999; ai.attackCooldown = 999;
+  tryFighterSpecial(player);
+  ai.attacking = true; ai.attackTime = 0; ai.hasHit = false;
+  ai.attackDuration = WEAPONS[ai.weapon].attackDuration;
+  T.tick(15);
+  ok('tornado takes 0.5x incoming damage (20 -> 10)', player.hp === 90, player.hp);
 
   T.fresh('sword', 'sword');
   player.x = 300; ai.x = 390; ai.stunTime = 0; ai.blockCooldown = 999; ai.attackCooldown = 999;
@@ -265,17 +457,135 @@ function run() {
      Math.abs(player.attackCooldown - WEAPONS.axe.cooldown / 1.5) < 0.02,
      player.attackCooldown.toFixed(2));
   player.attacking = false; player.attackCooldown = 0;
-  for (let i = 0; i < 175; i++) update(F); // ~2.92s < 3.0s
-  ok('axe rage still active just before 3.0s', hasRage(player), player.special ? player.special.t.toFixed(2) : 'ended');
+  // Axe Rage is immune to parries: blocked hit deals 0 HP, blocker gains +20 stam, does NOT stun attacker.
+  ai.x = 300 + 140; ai.hp = 100; ai.blockTime = 0.75; ai.stamina = 50; ai.staminaDelay = 1; ai.blockCooldown = 999;
+  tryPlayerAttack();
+  T.tick(15);
+  ok('axe rage immune to parry: attacker not stunned & blocker gains 20 stam',
+     ai.hp === 100 && player.stunTime === 0 && ai.stamina === 70,
+     'hp=' + ai.hp + ' stun=' + player.stunTime + ' stam=' + ai.stamina);
+  player.attacking = false; player.attackCooldown = 0; ai.blockTime = 0;
+  for (let i = 0; i < 160; i++) update(F); // ~2.92s < 3.0s
+  ok('axe rage still active just before 3.0s and stays >= 0 stamina', hasRage(player) && player.stamina >= 0,
+     (player.special ? player.special.t.toFixed(2) : 'ended') + ' stam=' + player.stamina.toFixed(1));
   for (let i = 0; i < 15; i++) update(F);  // past 3.0s
   ok('axe rage ends cleanly at ~3.0s', !hasRage(player));
+  ok('axe rage drops immediately to -10 stamina on expiry', player.stamina === -10, player.stamina.toFixed(1));
 
+  /* ---------- Ninja Dash Barrage: crouch 0.5s -> dash 0.1s -> 5 hits / 40 dmg ---------- */
+  // The crouch is vulnerable: the opponent can hit the ninja during it.
   T.fresh('dagger', 'sword'); T.freezeAI();
-  player.x = 300; ai.x = 400; ai.hp = 100;
+  player.x = 300; ai.x = 400; ai.hp = 100; ai.stamina = 90; ai.staminaDelay = 1;
+  player.stamina = 90;
   tryFighterSpecial(player);
-  ok('dagger special starts with dash', player.special && player.special.kind === 'dagger');
+  ok('dagger special starts with a crouch', player.special && player.special.kind === 'dagger' && player.special.phase === 'crouch',
+     player.special ? player.special.phase : 'none');
+  ok('dagger special drains stamina to -10 up front', player.stamina === -10, player.stamina);
+  ok('dagger special marks the special as used', player.specialUsed === true);
+  ok('dagger special leaves crouch just after 0.5s', (() => {
+    for (let i = 0; i < 31; i++) update(F); // 0.517s
+    return player.special && player.special.phase !== 'crouch';
+  })(), player.special ? player.special.phase : 'none');
+  ok('crouch lasts exactly 0.5s: still crouching at 0.48s', (() => {
+    T.fresh('dagger', 'sword'); T.freezeAI();
+    player.x = 300; ai.x = 400; player.stamina = 90;
+    tryFighterSpecial(player);
+    for (let i = 0; i < 29; i++) update(F); // 0.483s
+    return player.special && player.special.phase === 'crouch';
+  })(), player.special ? player.special.phase : 'none');
+  // A hit during the crouch stuns and cancels the special (like any stun).
+  T.fresh('dagger', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 400; ai.hp = 100; player.stamina = 90;
+  tryFighterSpecial(player);
+  for (let i = 0; i < 10; i++) update(F); // 0.167s into the crouch
+  player.stunTime = 1.5;
+  update(F);
+  ok('a hit during the crouch cancels the special', !player.special, player.special ? player.special.phase : 'none');
+  ok('a cancelled special still left stamina at -10', player.stamina === -10, player.stamina);
+
+  // Unblocked pass-through: 5 hits for 40 total, opponent stamina drained, static & un-turned during dash+barrage.
+  T.fresh('dagger', 'sword');
+  player.x = 280; ai.x = 400; ai.hp = 100; ai.stamina = 90; ai.staminaDelay = 1; player.stamina = 90;
+  ai.stunTime = 0; ai.blockCooldown = 999; ai.attackCooldown = 999;
+  tryFighterSpecial(player);
+  let dashMono = true, sawBarrageCrouch = false, turnedDuringSpecial = false, aiMovedInBarrage = false,
+      wasInBarrage = false, barrageStartX = 0,
+      barrageFrames = 0, maxSlashes = 0, slashSpan = 0, barrageAfterDash = true, prevDashX = player.x;
+  for (let i = 0; i < 150 && player.special; i++) {
+    update(F);
+    if (player.special && (player.special.phase === 'dash' || player.special.phase === 'barrage') && ai.facing !== -1) {
+      turnedDuringSpecial = true;
+    }
+    if (player.special && player.special.phase !== 'crouch') {
+      if (player.x < prevDashX) dashMono = false;
+      prevDashX = player.x;
+      if (player.special.phase === 'barrage') {
+        if (!wasInBarrage) { wasInBarrage = true; barrageStartX = ai.x; }
+        else if (Math.abs(ai.x - barrageStartX) > 0.01 || ai.moving) aiMovedInBarrage = true;
+        if (player.special.dashT < DAGGER_DASH_TIME) barrageAfterDash = false;
+        barrageFrames++;
+        maxSlashes = Math.max(maxSlashes, player.special.slashFx.length);
+        if (player.special.slashFx.length >= 2) {
+          const angs = player.special.slashFx.map(s => s.ang);
+          slashSpan = Math.max(slashSpan, Math.max(...angs) - Math.min(...angs));
+        }
+        if (isDaggerSpecialCrouched(player)) sawBarrageCrouch = true;
+      }
+    }
+  }
+  update(F);
+  ok('dash-through deals exactly 40 damage in 5 hits', ai.hp === 60, 'ai.hp=' + ai.hp);
+  ok('enemy does not turn around during dash or barrage', !turnedDuringSpecial);
+  ok('enemy stays completely static during barrage slashes', wasInBarrage && !aiMovedInBarrage);
+  ok('enemy turns around once the barrage finishes', ai.facing === 1, ai.facing);
+  ok('barrage slashes start only after the 0.1s dash completes', barrageAfterDash);
+  ok('all 5 white slashes stay visible without disappearing', maxSlashes === 5, maxSlashes);
+  ok('white slashes cut across wide different angles', slashSpan > 1.8, slashSpan.toFixed(2));
+  ok('barrage hits window lasts ~1.0s (58-62 frames)', barrageFrames >= 58 && barrageFrames <= 62, barrageFrames + ' frames');
+  ok('dash-through advances monotonically without teleporting back', dashMono, 'endX=' + player.x.toFixed(1));
+  ok('dash-through finishes behind the opponent', player.x > barrageStartX, player.x + ' vs ' + barrageStartX);
+  ok('ninja stays crouched while opponent receives the barrage', sawBarrageCrouch);
+  ok('dash-through ends BEHIND the opponent', player.x > ai.x, player.x + ' vs ' + ai.x);
+  ok('dash-through drains ALL of the opponent\'s stamina', ai.stamina === 0, ai.stamina);
+  ok('ninja stamina is -10 after barrage finishes', player.stamina === -10, player.stamina);
+  ok('special is spent after a hit', player.special === null && player.specialUsed === true);
+  player.stamina = 90;
+  tryFighterSpecial(player);
+  ok('special cannot be used again this battle', !player.special, 'special=' + (player.special ? player.special.kind : 'none'));
+
+  // Blocked: no HP damage, dash stops, stamina still spent.
+  T.fresh('dagger', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 400; ai.hp = 100; ai.stamina = 90; ai.staminaDelay = 1; player.stamina = 90;
+  ai.blockTime = 0.75; ai.blockCooldown = 999; // frozen AI never whiffs its block
+  tryFighterSpecial(player);
   for (let i = 0; i < 120 && player.special; i++) update(F);
-  ok('dagger dash hit triggers barrage dealing full combo dmg', ai.hp <= 52, 'ai.hp=' + ai.hp);
+  ok('blocked dash deals no HP damage', ai.hp === 100, 'ai.hp=' + ai.hp);
+  ok('blocked dash still leaves ninja stamina at -10', player.stamina === -10, player.stamina);
+  ok('blocked dash ends the special', player.special === null);
+
+  // Whiff: opponent too far away for the fixed 40%-of-map dash.
+  T.fresh('dagger', 'sword'); T.freezeAI();
+  player.x = 300; ai.x = 800; ai.hp = 100; ai.stamina = 90; ai.staminaDelay = 1; player.stamina = 90;
+  tryFighterSpecial(player);
+  for (let i = 0; i < 120 && player.special; i++) update(F);
+  ok('whiffed dash deals no damage', ai.hp === 100, 'ai.hp=' + ai.hp);
+  ok('whiffed dash still leaves ninja stamina at -10', player.stamina === -10, player.stamina);
+  ok('whiffed dash travels ~40% of the map', Math.abs(player.x - (300 + 384)) <= 2, player.x);
+  ok('whiffed dash ends the special', player.special === null);
+  resetMatch(true);
+  ok('special is available again after a new match', player.specialUsed === false && player.stamina === player.maxStamina);
+
+  /* ---------- special ability sounds don't throw (with or without WebAudio) ---------- */
+  let sfxErr = null;
+  try {
+    ensureAudio();
+    playSpecialTornado();
+    playSpecialRage();
+    playSpecialDaggerCrouch();
+    playSpecialDaggerDash();
+    for (let i = 0; i < 5; i++) playSpecialDaggerSlash(i);
+  } catch (e) { sfxErr = e.message; }
+  ok('all special ability audio synthesizers run cleanly', !sfxErr, sfxErr);
 
   /* ---------- a long unattended run must not throw ---------- */
   resetMatch(true);

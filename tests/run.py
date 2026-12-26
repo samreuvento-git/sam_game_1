@@ -50,15 +50,13 @@ def build(suite, game):
     src = open(game).read()
     harness = open(os.path.join(HERE, "harness.js")).read()
     body = open(os.path.join(HERE, suite + ".js")).read()
+    game_dir = os.path.dirname(os.path.abspath(game))
 
     # The results element must exist BEFORE the game script runs, otherwise
     # getElementById returns null and the suite silently reports nothing.
-    src = src.replace("<script>", '<pre id="results">NOT-SET</pre>\n<script>', 1)
-    if src.count(BOOT_TAIL) != 1:
-        sys.exit("FATAL: could not find the boot tail in %s\n"
-                 "       (has the boot sequence changed? update BOOT_TAIL in run.py)" % game)
-    src = src.replace(
-        BOOT_TAIL,
+    src = re.sub(r"<script\b", '<pre id="results">NOT-SET</pre>\n<script', src, count=1)
+
+    replacement = (
         "resetMatch(false);\n"
         "/* test build: the render loop is driven by the suite instead */\n"
         + harness + "\n" + body + "\n"
@@ -67,8 +65,34 @@ def build(suite, game):
         "try { run(); } catch (e) {\n"
         "  T.ok('SUITE THREW: ' + e.message, false, String(e.stack).split('\\n')[1]);\n"
         "}\n"
-        "T.report();\n",
+        "T.report();\n"
     )
+
+    if src.count(BOOT_TAIL) == 1:
+        return src.replace(BOOT_TAIL, replacement)
+
+    # Split build: add <base> so the temp HTML inside tests/ resolves relative
+    # CSS/JS/image/sound paths against game_dir, then inline the script with BOOT_TAIL.
+    if "<base " not in src:
+        src = src.replace("<head>", '<head>\n<base href="file://%s/">' % game_dir, 1)
+
+    spliced = False
+
+    def inline_boot_script(m):
+        nonlocal spliced
+        js_path = os.path.join(game_dir, m.group(1))
+        if not os.path.exists(js_path):
+            return m.group(0)
+        js_src = open(js_path).read()
+        if js_src.count(BOOT_TAIL) != 1:
+            return m.group(0)
+        spliced = True
+        return "<script>\n" + js_src.replace(BOOT_TAIL, replacement) + "\n</script>"
+
+    src = re.sub(r'<script\s+src="([^"]+)"\s*>\s*</script>', inline_boot_script, src)
+    if not spliced:
+        sys.exit("FATAL: could not find the boot tail in %s\n"
+                 "       (has the boot sequence changed? update BOOT_TAIL in run.py)" % game)
     return src
 
 

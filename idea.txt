@@ -34,10 +34,14 @@ CORE CONCEPT
     Blue, top-right for Red) — each card displays its miniature homeland
     backdrop (`ensureSlotBg()`), hover lift/scale + glow + energized idle,
     click pop + gold ✓ badge, real model, and stats.
-  - Two full-size animated fighters facing off center stage with unique idle
-    animations (Crusader salute, Saracen shamshir flourish, Norse axe shoulder
-    heave, Rus' berdiche guard, Shinobi crouch/flick, Samurai poised iai-stance),
-    spotlights and nameplates over their heads, framing a big "VS" emblem.
+  - Animated carousel fighters with distinct signature menu idle
+    animations (`getMenuIdle`: Crusader double shield-knock & cross-hilt prayer
+    oath, Saracen curved-sabre edge inspection/wipe & forward point, Norse
+    one-handed shoulder rest (axe blade draped over shoulder, free hand on hip),
+    Rus' poleaxe bottom dropped to the floor while resting weight on top,
+    Shinobi deep stealth crouch/X-guard peek & kunai toss swap,
+    Samurai *noto* belt sheathe pause & lightning *iai* draw-slash + *chiburi*
+    flick), spotlights and nameplates over their heads, framing the "VS" emblem.
   - Game screen scales to fill the browser viewport at a locked 16:9 aspect
     ratio (no stretching, no header/bottom bars, no scrollbars) centered on
     a #070d1c backdrop.
@@ -143,20 +147,22 @@ MOVEMENT SPEEDS & HIDDEN WEIGHT
   - Ninja (Daggers / Shinobi / Samurai): 1.20× (378 px/s ground, 321 px/s air)
 - Enemy horizontal speed uses DIFFICULTIES[diff].speed × speedMult.
 - Stamina: attacks cost weapon `atkStamina` (1.2× on crit), blocking costs 14,
-  and jumping spends up to 10; regenerates smoothly with cubic ease-in after a
+  and jumping spends up to 15; regenerates smoothly with cubic ease-in after a
   1.0s pause (`STAMINA_DELAY`) at weapon `staminaRegen`, with smoothed `visStamina`
   bar interpolation.
-- Hit & block stamina drain: both getting hit (`hitDrain`) and blocking an
-  enemy hit (`blockDrain`) drain the defender's stamina (1.5× on crits) and
-  can push stamina negative down to `-100` (displayed proportionally in red:
-  `-100` fills 100% red, `-50` fills 50% red):
-  - Axe: `25` on unblocked hit / `20` when blocked.
-  - Sword & Shield: `18` on unblocked hit / `15` when blocked.
-  - Daggers: `10` on unblocked hit / `7` when blocked.
+- Hit stamina drain & block reward: getting hit (`hitDrain`, 1.5× on crits)
+  drains the defender's stamina and can push stamina negative down to `-100`
+  (displayed proportionally in red: `-100` fills 100% red, `-50` fills 50% red):
+  - Axe: `25` on unblocked hit.
+  - Sword & Shield: `18` on unblocked hit.
+  - Daggers: `10` on unblocked hit.
+  Successfully blocking an attack restores **`+20` stamina** (capped at
+  `maxStamina`, `BLOCK_GAIN_STAMINA = 20`) instead of draining guard stamina.
   While `stamina < 0`, the fighter is exhausted (cannot attack/block/jump,
   moves 2× slower at `0.5×` speed, plays a slumped exhausted posture with
   hanging shoulders/arms, drooped head, lowered shield/daggers, and panting chest
-  heave, and suffers **0.5×** enemy stamina drain on hits so spam cannot lock them exhausted).
+  heave, suffers **0.2×** enemy stamina drain on hits, and incoming attacks do
+  not apply or reset the `1.0s` `STAMINA_DELAY` regen pause).
 - Weight (`WEAPONS[w].weight`) is an invisible stat (not displayed in-game, only
   in code and idea.txt) that reduces knockback received (`Math.round(base / target.weight)`):
   - Critical knockback (base 28 px): Knight 28 px (`1.00`), Viking 20 px (`1.40`), Ninja 37 px (`0.75`).
@@ -175,24 +181,57 @@ THE DAGGER COMBO
 - A falling critical hit cancels the combo outright (comboWindow = 0).
 
 SPECIAL MOVES (`E` for P1 / `O` for P2 — requires ≥60% stamina)
-Higher stamina directly extends special duration or strike count (60% marker
-shown on the corner stamina bar alongside `[E]` / `[O]` when ready):
-- **Sword & Shield — Tornado Spin**: Spins rapidly in place with sword-range
-  reach (`ATTACK_RANGE = 215`), dealing **5 damage every 0.2s** while draining
-  **25 stamina/sec** until exhausted (`stamina < 0`, e.g. `2.4s` at 60% ->
-  `4.0s` at 100%). Can move left/right ramping smoothly from **0.5× → 2.0×**
-  speed. Opponents can block it without parrying/stunning the spinner, losing
-  **3 stamina per 0.1s** while blocking it.
+Every special can be used **once per battle** (`specialUsed` flag, reset on
+`resetMatch` / weapon switch) with a dedicated WebAudio sound effect
+(`playSpecialTornado`, `playSpecialRage`, `playSpecialDaggerCrouch` / `Dash` /
+`Slash`), and drains **all stamina down to `-10`** after use (exhausted on expiry). The stamina-bar `[E]` / `[O]` marker goes dark once
+a special has been used, and stamina does not regenerate while any special is
+active. The Daggers special spends all stamina down to `-10` up front (hit,
+blocked, or whiffed); the Sword and Axe specials drain smoothly down to `-10`
+over their active duration.
+- **Sword & Shield — Tornado Spin**: Spins inside a dense swirling wind
+  tornado funnel (fighter rendered faintly inside) with sword-range
+  reach (`ATTACK_RANGE = 215`), dealing **5 damage** per tick (capped at **50
+  total damage**, `TORNADO_MAX_DMG = 50`) with attack cooldown decreasing as
+  speed increases (`0.36 / (0.5 + speedMult)`: **`0.36s`** at `0.5×` speed down
+  to **`0.18s`** at `1.5×` speed) for a fixed **`2.5s`** (`TORNADO_DUR`, on the
+  clock, not stamina-driven), smoothly
+  draining **all stamina down to `-10`** so the spinner ends exhausted on
+  expiry. Both movement speed and visual spin rate ramp **0.5× → 1.5×** over the
+  2.5s, capped by the stamina fraction at use (`stamFrac`): at 60% the cap is 0.5× (no ramp), at
+  100% the full 1.5× is reached. Horizontal tornado steering has momentum—you
+  must brake through zero before reversing direction (bending the swirling
+  funnel on turns), and turning/braking responds faster as tornado speed ramps
+  up (`0.5×` → `1.5×`). When the `2.5s` tornado expires, it bursts outward in a
+  windy 360° gale of curving wind ribbons, shockwave arcs, and scattered debris
+  that smoothly launches nearby opponents a short arc into the air and slides
+  them away via knockback velocity (`~52 px` base horizontal glide + `~390 px/s`
+  air pop scaled by target weight — no instant teleport); **blocking stops the
+  blowback completely** (no pushback or air launch). While spinning the tornado takes **0.5×
+  incoming damage** (`TORNADO_DMG_TAKEN`, applied in `resolveHit`). Opponents
+  can block it without parrying/stunning the spinner, losing **3 stamina per
+  0.1s** while blocking it.
 - **Axe — Berserker Rage**: Lasts **`3.0s`** at 60% stamina up to **`5.0s`** at
-  100% stamina (draining stamina smoothly to `0`), ignores normal attack stamina
-  costs, and grants **`1.5×` move speed**, **`1.5×` faster attack cooldown &
-  swing speed** (`cooldown / 1.5`, `attackDuration / 1.5`), **`1.3×`** damage,
-  `+20%` guard drain, and glows red-hot across the entire character silhouette.
-- **Daggers — Dash Barrage**: Dashes forward (`760 px/s`, `0.28s`); landing an
-  unblocked dash locks the target into a consecutive alternating dagger flurry
-  dealing **6 damage every 0.17s** scaled from **5 hits (60% stamina)** up to
-  **9 hits (100% stamina)**. Missing costs `24` stamina; hitting a block drains
-  `12` from the blocker and stops cleanly.
+  100% stamina (draining stamina smoothly down to `0` while active, then
+  immediately dropping to `-10` on expiry), ignores normal attack stamina
+  costs, is **immune to parries** (blocks stop HP damage and give the blocker
+  +20 stamina without stunning the enraged Axe warrior), and grants
+  **`1.5×` move speed**, **`1.5×` faster attack cooldown & swing speed**
+  (`cooldown / 1.5`, `attackDuration / 1.5`), **`1.3×`** damage,
+  and glows red-hot across the entire character silhouette.
+- **Daggers — Dash Barrage** (`DAGGER_DASH_*` constants): the ninja **crouches
+  for 0.5s** (vulnerable — a hit stuns and cancels the special), then dashes
+  through for **0.1s** a **fixed distance of ~40% of the map** (`W * 0.40`),
+  still crouched, ending **behind the opponent** (neither fighter turns around
+  during the dash). Right after an unblocked dash completes, the opponent
+  remains **completely static and NOT turned around** while the camera zooms
+  in framing both the crouched ninja and opponent against a black screen for
+  **1.0s**, delivering a **5-hit rapid dagger-stab barrage for 40 total damage** (8 per
+  hit) with long, multi-angle persistent **white slashes** that stay on screen
+  for the full `1.0s` while draining **all of their stamina** (facing resumes
+  once the barrage finishes). Blocking stops the dash cleanly with no HP
+  damage (the blocker gains +20 stamina). A whiff
+  costs the ninja all stamina and nothing else.
 
 ENEMY DIFFICULTIES (every difficulty uses 1.00× base character HP — same rules as player)
 | Difficulty | HP Mult | Knight HP | Viking HP | Ninja HP | Speed | Block% | Read Block% | Crit% | Attack Pause   | Punish | Wrap% |
@@ -225,9 +264,11 @@ Smart Enemy behavior:
 - Respects active player blocks based on blockRespect.
 
 BLOCKING — same rules for every weapon
-- Held for 0.75s. Not in mid-air, not while attacking, not while stunned.
+- Held for 0.75s. Usable both on the ground and in mid-air while jumping (not while attacking, not while stunned).
 - Cooldown between blocks is 2.0s for BOTH player and Enemy, so neither can spam.
 - Stop a hit: the ATTACKER is stunned 1.5s and you take nothing — free hits.
+  The BLOCKER absorbs the heavy impact with a smooth `0.56s` recoil animation (`blockRecoil`),
+  snapping their torso/head back and throwing both arms/shield backward directly from guard before easing home.
 - Whiff it: you are VULNERABLE 1.0s and take 1.5× damage.
 - While vulnerable: NO red circle — the character's outline glows red using a
   cached silhouette buffer, pulsing smoothly on a sine wave between 100% and
@@ -256,17 +297,26 @@ HUD, ICONS & COOLDOWN INDICATORS
     corner HP bar (`84×38`, `rgba(202, 212, 228, 0.88)` with gold border) so the
     dark navy timer and shield silhouette stay clearly visible, with a golden-amber
     stamina bar right next to it (`164×22`).
+  - Special ability icon badges (`crusader-whirlwind`, `viking-rage`,
+    `ninja-dash-slash` WebPs embedded as `SPECIAL_ICONS`) sit directly beneath
+    each shield+timer box: heavily dimmed/muted when unusable (`<60%` stamina,
+    blocking, or stunned), bright gold-rimmed once usable, switching to the
+    48-frame animated burning WebP on activation, then slowly fading away over
+    `2.0s` (`specialFade`) after use until disappearing.
 - Floating HP bar above each fighter (hidden when KO'd), topped with a 5px golden-amber stamina bar:
   - Player: [shield] [Stamina / HP] [stopwatch]
   - Enemy (reversed): [stopwatch] [Stamina / HP] [shield]
-- Block-cooldown shield icon: matches the pointed wooden heater shield; wood
-  disappears when used and refills smoothly bottom-to-top over 2.0s.
-- Attack-cooldown stopwatch icon: dark navy vector stopwatch (#142438) with
+- Block-cooldown shield icon: matches the pointed wooden heater shield (6×
+  high-res cached sprite with HiDPI canvas smoothing); wood disappears when
+  used and refills smoothly bottom-to-top over 2.0s.
+- Attack-cooldown stopwatch icon: dark navy vector stopwatch (#142438, 6×
+  high-res cached sprite with rounded controls & HiDPI canvas smoothing) with
   crown & angled knob; drains clockwise over attackCooldownMax with white hand
   (static 12:00 / 4:30 hands when ready).
-- Ready pulse echo: when either cooldown finishes (0.42s duration), a ghost
-  copy spawns behind the icon, grows from 1.0× → 2.5×, starts at 80% opacity,
-  and fades linearly/smoothly to 0% opacity at 2.5× size.
+- Ready pulse echo: when either cooldown finishes (`0.42s` duration), a ghost
+  copy spawns behind the icon, grows from `1.0× → 2.5×`, starts at 80% opacity,
+  and fades smoothly to 0% opacity at `2.5×` size; the special ability icon
+  triggers the same `0.42s` ghost echo when becoming usable, growing `1.0× → 1.5×`.
 - Custom embedded transparent PNG weapon icons replace UI emojis only (title,
   hidden picker, status text). In-game canvas weapons are drawn procedurally.
 - All visible "AI" text renamed to "Enemy".
@@ -324,19 +374,23 @@ KO FINISHERS & DEFEAT ANIMATIONS
 - No frozen red KO circle (hitFlash cleared on KO).
 - Winner banner waits cleanly (.delay-show) until the KO finisher finishes.
 - All finisher poses interpolate with cubic Hermite easing (`smoothInterpKey`)
-  and include smooth body wind-up/lunge/recovery breathing; death drops use
-  cubic gravity acceleration (`fallCurve`) and exponentially damped ground
-  bounces (`dampedBounce`).
+  and include smooth body wind-up/lunge/recovery breathing plus impact camera
+  zoom punches; death drops use cubic gravity acceleration (`fallCurve`),
+  exponentially damped ground bounces (`dampedBounce`), and metallic floor
+  sparks on weapon drop.
 - Unique winner finishers:
-  - Knight (Sword): Royal Cross Execution — wind-up lean back, forward twin
-    golden cross-slash lunge, and breathing victory salute with golden rays.
-  - Viking (Axe): Viking Groundbreaker slam — eased overhead leap, thunderous
-    slam, loser parabolic launch & secondary floor bounce, and steady weight
-    recovery with floor cracks & shockwave.
-  - Ninja / Samurai (Daggers): Shadow Flurry — coiled crouch wind-up, S-curve
-    low dash with pumping legs, crouched afterimages & 3 alternating slashes
-    (loser flinches on each hit), braking skid + sheathing flourish, then
-    snap-burst flick & breathing settle.
+  - Knight (Sword): Royal Cross Execution — wind-up lean back, staggered twin
+    golden cross-cuts (downward cleave ① + upward reverse cross ② with glowing
+    crescent blade trails), dynamic shield tuck, tapered golden X-beams, and
+    proud skyward salute with 8-ray golden light.
+  - Viking (Axe): Viking Groundbreaker slam — deep spring coil, high overhead
+    leap (`116px`) & meteoric downward cleave arc, molten-lava ground fissures +
+    dual concentric shockwave rings, loser mid-air shock recoil & parabolic
+    launch, hitting grounded knee crash (`0.96s`) right on landing.
+  - Ninja / Samurai (Daggers): Shadow Flurry — coiled crouch, S-curve shadow
+    dash across foe with 4 silhouetted afterimages + flowing scarf streaks,
+    3 tapered razor-crescent slashes across target, smooth skid & dramatic
+    turnaround facing the fallen foe as twin blades snap-rupture at `0.94s`.
 - Unique grounded/lifeless defeat animations (with closed eyes & limp neck):
   - Viking (Axe): yields & drops onto both knees simultaneously (double dust
     puff, damped bounce, camera shake), drops axe, articulated limp arms
